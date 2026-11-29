@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+
+	"altalune.id/opensheet/internal/web"
 )
 
 // WebhookErrorRuleOf returns the key, refusal flag and max of the rule matching err.
@@ -29,3 +31,8 @@ func ProjectScopeRequest(sc ProjectScope) *http.Request { return sc.req }
 
 // APIKeyErrorKindOf returns the banner kind the API key page shows for err.
 func APIKeyErrorKindOf(err error) string { return apiKeyErrorKind(err) }
+
+// NewTipsHandlerWith wires the tips handler against a test registry.
+func NewTipsHandlerWith(d Deps, tips []web.Tip) *TipsHandler {
+	return &TipsHandler{Deps: d, tips: tips}
+}

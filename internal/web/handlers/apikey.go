@@ -48,7 +48,7 @@ func (h *APIKeyHandler) GetKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	Render(w, sc.req, templates.APIKeysLayout(
-		h.LayoutForProject(sc.req, "API keys · "+sc.project.Name, sc.org.Slug, sc.project, "apikeys"),
+		h.LayoutForProject(sc.req, "API keys", sc.org.Slug, sc.project, "apikeys"),
 		v,
 	))
 }
@@ -88,7 +88,7 @@ func (h *APIKeyHandler) GetOrgKeys(w http.ResponseWriter, r *http.Request) {
 		h.listFailed(w, sc.req, err)
 		return
 	}
-	Render(w, sc.req, templates.APIKeysLayout(h.LayoutForOrg(sc.req, "API keys · "+sc.org.Name, sc.org.Slug, "apikeys"), v))
+	Render(w, sc.req, templates.APIKeysLayout(h.LayoutForOrg(sc.req, "API keys", sc.org.Slug, "apikeys"), v))
 }
 
 // PostOrgKeyCreate mints an org key and renders the refreshed list with the one-time plaintext reveal.

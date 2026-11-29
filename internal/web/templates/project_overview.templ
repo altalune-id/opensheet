@@ -50,45 +50,34 @@ func nextStep(steps []setupStep) int {
 
 templ ProjectOverviewPage(d web.LayoutData, v ProjectOverviewView) {
 	<section class="flex flex-col gap-6">
-		<header class="border-b border-border pb-4">
-			<p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground/70">{ d.Tr("nav.overview") }</p>
-			<h1 class="mt-1 text-2xl font-semibold text-foreground">{ v.ProjectName }</h1>
-			<p class="mt-1 text-sm text-muted-foreground">{ d.Tr("project_overview.subtitle") }</p>
-			<div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+		<header>
+			<p class="text-xs font-medium text-base-content/70">{ d.Tr("nav.overview") }</p>
+			<h1 class="flex min-h-11 items-center text-xl font-semibold break-words lg:min-h-8">{ v.ProjectName }</h1>
+			<p class="mt-1 text-sm text-base-content/70">{ d.Tr("project_overview.subtitle") }</p>
+			<div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-base-content/70" dir="ltr">
 				@copyValue(d, v.OrgSlug)
-				<span aria-hidden="true" class="text-muted-foreground/70">/</span>
+				<span aria-hidden="true">/</span>
 				@copyValue(d, v.ProjectSlug)
-				<span aria-hidden="true" class="text-muted-foreground/70">·</span>
+				<span aria-hidden="true" class="max-sm:hidden">·</span>
 				@copyValue(d, v.ProjectID)
 			</div>
-			@copyScript(d.Nonce)
 		</header>
-		<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+		<div class="grid grid-cols-3 gap-2 sm:gap-3">
 			@overviewStat(d.ProjectPath(v.ProjectSlug, "/credentials"), "credentials", "shield", d.Tr("nav.credentials"), v.Credentials)
 			@overviewStat(d.ProjectPath(v.ProjectSlug, "/spreadsheets"), "spreadsheets", "file-spreadsheet", d.Tr("nav.spreadsheets"), v.Spreadsheets)
 			@overviewStat(d.ProjectPath(v.ProjectSlug, "/sheets"), "sheets", "table-2", d.Tr("project_overview.stat_published"), v.Sheets)
 		</div>
 		if v.setupComplete() {
-			<div data-ready="overview" class="rounded-lg border border-border bg-card p-6 shadow-sm">
-				<h2 class="text-sm font-semibold text-foreground">{ d.Tr("project_overview.ready_heading") }</h2>
-				<p class="mt-1 text-sm text-muted-foreground">{ d.Tr("project_overview.ready_body") }</p>
-				<div class="mt-4 flex flex-wrap gap-2">
-					<a
-						href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets")) }
-						class="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-					>
-						@icons.Icon("table-2", "h-4 w-4")
-						<span>{ d.Tr("project_overview.open_sheets") }</span>
-					</a>
-					<a
-						href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/apikeys")) }
-						class="inline-flex items-center gap-2 rounded-md border border-border px-4 py-2 text-sm font-medium text-foreground/90 shadow-sm hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-					>
-						@icons.Icon("key", "h-4 w-4")
-						<span>{ d.Tr("project_overview.open_apikeys") }</span>
-					</a>
+			<section data-ready="overview" class="card border border-base-300 bg-base-100">
+				<div class="card-body gap-0 p-4 sm:p-6">
+					<h2 class="card-title text-base">{ d.Tr("project_overview.ready_heading") }</h2>
+					<p class="mt-1 text-sm text-base-content/70">{ d.Tr("project_overview.ready_body") }</p>
+					<div class="card-actions mt-4 gap-2">
+						@AppButton(ButtonProps{Label: d.Tr("project_overview.open_sheets"), Icon: "table-2", Href: d.ProjectPath(v.ProjectSlug, "/sheets")})
+						@AppButton(ButtonProps{Kind: ButtonSecondary, Label: d.Tr("project_overview.open_apikeys"), Icon: "key", Href: d.ProjectPath(v.ProjectSlug, "/apikeys")})
+					</div>
 				</div>
-			</div>
+			</section>
 		} else {
 			@setupChecklist(d, v)
 		}
@@ -98,59 +87,43 @@ templ ProjectOverviewPage(d web.LayoutData, v ProjectOverviewView) {
 templ setupChecklist(d web.LayoutData, v ProjectOverviewView) {
 	{{ steps := v.setupSteps(d) }}
 	{{ next := nextStep(steps) }}
-	<div data-empty="overview" class="rounded-lg border border-dashed border-border bg-card p-6">
-		<h2 class="text-sm font-semibold text-foreground">{ d.Tr("project_overview.setup_heading") }</h2>
-		<p class="mt-1 text-sm text-muted-foreground">{ d.Tr("project_overview.setup_subtitle") }</p>
-		<ol class="mt-4 flex flex-col gap-3">
-			for i, s := range steps {
-				<li data-step={ s.Key } data-step-done?={ s.Done } data-step-next?={ i == next } class={ "flex items-start gap-3 rounded-md border p-3", "border-border", templ.KV("bg-primary/10", i == next) }>
-					<span class={ "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-sm font-semibold", templ.KV("border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300", s.Done), templ.KV("border-border bg-background text-muted-foreground", !s.Done) }>
-						if s.Done {
-							@icons.Icon("check", "h-4 w-4")
+	<section data-empty="overview" class="card border border-base-300 bg-base-100">
+		<div class="card-body gap-0 p-4 sm:p-6">
+			<h2 class="card-title text-base">{ d.Tr("project_overview.setup_heading") }</h2>
+			<p class="mt-1 text-sm text-base-content/70">{ d.Tr("project_overview.setup_subtitle") }</p>
+			<ol class="mt-4 flex flex-col gap-2">
+				for i, s := range steps {
+					<li data-step={ s.Key } data-step-done?={ s.Done } data-step-next?={ i == next } class={ "flex flex-wrap items-center gap-3 rounded-field border p-3 sm:flex-nowrap", templ.KV("border-primary/40 bg-primary/5", i == next), templ.KV("border-base-300", i != next) }>
+						<span class={ "grid size-8 shrink-0 place-items-center rounded-full border text-sm font-semibold", templ.KV("border-success/40 bg-success/10 text-success", s.Done), templ.KV("border-base-300 bg-base-200 text-base-content/70", !s.Done) }>
+							if s.Done {
+								@icons.Icon("check", "size-4")
+							} else {
+								{ strconv.Itoa(i + 1) }
+							}
+						</span>
+						<span class="min-w-0 flex-1">
+							<span class="block text-sm font-medium">{ s.Title }</span>
+							<span class="mt-0.5 block text-xs text-base-content/70">{ s.Body }</span>
+						</span>
+						if i == next {
+							@AppButton(ButtonProps{Label: d.Tr("project_overview.step_start"), Icon: s.Icon, Href: d.ProjectPath(v.ProjectSlug, s.Path), Attrs: templ.Attributes{"data-step-action": s.Key}})
 						} else {
-							{ strconv.Itoa(i + 1) }
+							@AppButton(ButtonProps{Kind: ButtonSecondary, Label: d.Tr("common.open"), Icon: s.Icon, Href: d.ProjectPath(v.ProjectSlug, s.Path), Attrs: templ.Attributes{"data-step-action": s.Key}})
 						}
-					</span>
-					<span class="min-w-0 flex-1">
-						<span class="block text-sm font-medium text-foreground">{ s.Title }</span>
-						<span class="mt-0.5 block text-xs text-muted-foreground">{ s.Body }</span>
-					</span>
-					if i == next {
-						<a
-							href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, s.Path)) }
-							data-step-action={ s.Key }
-							class="inline-flex shrink-0 items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-						>
-							@icons.Icon(s.Icon, "h-4 w-4")
-							<span>{ d.Tr("project_overview.step_start") }</span>
-						</a>
-					} else {
-						<a
-							href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, s.Path)) }
-							data-step-action={ s.Key }
-							class="inline-flex shrink-0 items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm font-medium text-foreground shadow-sm hover:bg-muted focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-						>
-							@icons.Icon(s.Icon, "h-4 w-4")
-							<span>{ d.Tr("common.open") }</span>
-						</a>
-					}
-				</li>
-			}
-		</ol>
-	</div>
+					</li>
+				}
+			</ol>
+		</div>
+	</section>
 }
 
 templ overviewStat(href, key, icon, label string, count int) {
-	<a
-		href={ templ.SafeURL(href) }
-		data-stat={ key }
-		class="block rounded-lg border border-border bg-card p-4 shadow-sm transition hover:border-muted-foreground/40 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-	>
-		<span class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground/70">
-			@icons.Icon(icon, "h-4 w-4")
-			<span>{ label }</span>
+	<a href={ templ.SafeURL(href) } data-stat={ key } class="block min-w-0 rounded-box border border-base-300 bg-base-100 p-3 transition hover:border-primary/40 hover:shadow-md sm:p-4">
+		<span class="flex items-start gap-2 text-xs font-medium text-base-content/70">
+			@icons.Icon(icon, "size-4 shrink-0 max-sm:hidden")
+			<span class="line-clamp-2 break-words" title={ label }>{ label }</span>
 		</span>
-		<span data-count={ key } class="mt-2 block text-2xl font-semibold text-foreground">{ strconv.Itoa(count) }</span>
+		<span data-count={ key } class="mt-1 block text-xl font-semibold sm:mt-2 sm:text-2xl">{ strconv.Itoa(count) }</span>
 	</a>
 }
 

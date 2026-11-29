@@ -37,6 +37,7 @@ import (
 	"altalune.id/opensheet/internal/project"
 	"altalune.id/opensheet/internal/todo"
 	"altalune.id/opensheet/internal/user"
+	"altalune.id/opensheet/internal/web"
 	"altalune.id/opensheet/internal/webhook"
 	"altalune.id/opensheet/logger"
 	"altalune.id/opensheet/mailer"
@@ -101,6 +102,8 @@ type Server struct {
 	shutdownOTel func(context.Context) error
 }
 
+var loadThemes = web.LoadThemes //nolint:gochecknoglobals // swapped by a test to prove a broken theme source stops boot.
+
 // BootServer builds every dependency and returns a wired [Server].
 func BootServer(ctx context.Context, cfg *config.Config, opts ...Option) (*Server, error) {
 	o := newOptions()
@@ -111,6 +114,9 @@ func BootServer(ctx context.Context, cfg *config.Config, opts ...Option) (*Serve
 	log := o.logger
 	if log == nil {
 		log = logger.New(cfg.Log)
+	}
+	if err := loadThemes(); err != nil {
+		return nil, fmt.Errorf("boot: themes: %w", err)
 	}
 
 	tp, mp, shutdownOTel, err := telemetry.Setup(ctx, cfg.Telemetry, log)

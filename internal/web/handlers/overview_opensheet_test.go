@@ -79,7 +79,7 @@ func TestOpensheetOverview_EmptyProjectShowsTheSetupOrder(t *testing.T) {
 	}
 	assert.Equal(t, []string{"credential", "spreadsheet", "sheet", "apikey"}, order, "setup steps must be in setup order")
 	assert.Regexp(t, `data-step="credential"[^>]*data-step-next`, body, "connecting a credential is the first call to action")
-	assert.Contains(t, body, `href="`+f.path("/credentials")+`" data-step-action="credential"`)
+	assert.Regexp(t, `href="`+regexp.QuoteMeta(f.path("/credentials"))+`"[^>]*data-step-action="credential"`, body)
 }
 
 func TestOpensheetOverview_NextStepFollowsProgress(t *testing.T) {

@@ -45,7 +45,7 @@ func (h *SpreadsheetHandler) GetList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	Render(w, sc.req, templates.SpreadsheetsLayout(
-		h.LayoutForProject(sc.req, "Spreadsheets · "+sc.project.Name, sc.org.Slug, sc.project, "spreadsheets"),
+		h.LayoutForProject(sc.req, "Spreadsheets", sc.org.Slug, sc.project, "spreadsheets"),
 		view,
 	))
 }
@@ -117,7 +117,7 @@ func (h *SpreadsheetHandler) createFailed(w http.ResponseWriter, sc ProjectScope
 		return
 	}
 	Render(w, sc.req, templates.SpreadsheetsLayout(
-		h.LayoutForProject(sc.req, "Spreadsheets · "+sc.project.Name, sc.org.Slug, sc.project, "spreadsheets"),
+		h.LayoutForProject(sc.req, "Spreadsheets", sc.org.Slug, sc.project, "spreadsheets"),
 		filled,
 	))
 }
@@ -175,7 +175,7 @@ func (h *SpreadsheetHandler) GetShow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	Render(w, sc.req, templates.SpreadsheetLayout(
-		h.LayoutForProject(sc.req, spreadsheetTitle(sp)+" · "+sc.project.Name, sc.org.Slug, sc.project, "spreadsheets"),
+		h.LayoutForProject(sc.req, spreadsheetTitle(sp), sc.org.Slug, sc.project, "spreadsheets"),
 		view,
 	))
 }
@@ -342,7 +342,7 @@ func (h *SpreadsheetHandler) renderDetailError(w http.ResponseWriter, sc Project
 		return
 	}
 	Render(w, sc.req, templates.SpreadsheetLayout(
-		h.LayoutForProject(sc.req, spreadsheetTitle(sp)+" · "+sc.project.Name, sc.org.Slug, sc.project, "spreadsheets"),
+		h.LayoutForProject(sc.req, spreadsheetTitle(sp), sc.org.Slug, sc.project, "spreadsheets"),
 		view,
 	))
 }

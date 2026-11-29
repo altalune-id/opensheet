@@ -500,6 +500,7 @@ func TestOpensheetHandlers_EmptyStates(t *testing.T) {
 			rec := f.do(t, http.MethodGet, f.path(tc.target), "")
 			require.Equal(t, http.StatusOK, rec.Code)
 			assert.Contains(t, rec.Body.String(), tc.marker)
+			assert.NotRegexp(t, `<ul class="list[^"]*"[^>]*>\s*</ul>`, rec.Body.String(), "an empty list must not draw a bordered box")
 		})
 	}
 }
@@ -1436,7 +1437,8 @@ func TestSheetHandler_BulkPanelDisablesAnAlreadyPublishedTab(t *testing.T) {
 	rec := f.do(t, http.MethodGet, f.path("/spreadsheets/"+sp.ID.String()+"/publish"), "")
 	require.Equal(t, http.StatusOK, rec.Code)
 	body := rec.Body.String()
-	assert.Contains(t, body, "disabled", "an already-published tab must not be tickable")
+	assert.NotRegexp(t, `<input type="checkbox"[^>]*name="tab"[^>]*value="0"`, body, "an already-published tab must not be tickable")
+	assert.Contains(t, body, `<span class="sr-only">spreadsheets.bulk_published</span>`, "an already-published tab carries the done mark")
 	assert.Contains(t, body, "/sheets/"+sh.ID.String(), "the disabled row must link to its sheet")
 	assert.Contains(t, body, `value="second"`, "an unpublished tab must arrive with its slug pre-filled")
 }

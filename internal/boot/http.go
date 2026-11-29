@@ -110,6 +110,7 @@ func buildWebHandler(d webHandlerDeps) (handler http.Handler, routes []string, e
 	}
 	deps.Orgs = svcs.Orgs
 	deps.Projects = svcs.Projects
+	deps.Users = svcs.Users
 	deps.I18n = d.Bundle
 	deps.Authz = svcs.Authz
 	deps.Roles = svcs.Roles
@@ -125,6 +126,8 @@ func buildWebHandler(d webHandlerDeps) (handler http.Handler, routes []string, e
 	webhookHandler := webhandlers.NewWebhookHandler(deps, svcs.Projects, svcs.Webhooks)
 	inviteHandler := webhandlers.NewInviteHandler(deps, svcs.Orgs, svcs.Invites)
 	localeHandler := webhandlers.NewLocaleHandler(deps, svcs.Users)
+	themeHandler := webhandlers.NewThemeHandler(deps)
+	tipsHandler := webhandlers.NewTipsHandler(deps)
 	welcomeHandler := webhandlers.NewWelcomeHandler(deps, svcs.Users)
 	signupHandler := webhandlers.NewSignupHandler(deps, svcs.Users, svcs.Orgs, svcs.Projects)
 	legalHandler := webhandlers.NewLegalHandler(deps)
@@ -150,6 +153,8 @@ func buildWebHandler(d webHandlerDeps) (handler http.Handler, routes []string, e
 			webhookHandler,
 			inviteHandler,
 			localeHandler,
+			themeHandler,
+			tipsHandler,
 			welcomeHandler,
 			signupHandler,
 			legalHandler,

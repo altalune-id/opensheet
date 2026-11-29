@@ -23,6 +23,7 @@ import (
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/platform/tenant"
 	"altalune.id/opensheet/internal/project"
+	"altalune.id/opensheet/internal/user"
 	"altalune.id/opensheet/internal/web"
 	"altalune.id/opensheet/internal/web/middleware"
 	"altalune.id/opensheet/internal/web/templates"
@@ -38,6 +39,7 @@ type Deps struct {
 	Logger   *log.Logger
 	Orgs     *org.Service
 	Projects *project.Service
+	Users    *user.Service
 	I18n     *i18n.Bundle
 	Authz    *authz.Resolver
 	Roles    RoleLister
@@ -86,11 +88,13 @@ func (d Deps) Base(r *http.Request, title string) web.LayoutData {
 		dir = d.I18n.Dir(loc)
 		supported = d.I18n.All()
 	}
+	theme := themePref(r, pp)
 	return web.LayoutData{
 		Title:         title,
 		BasePath:      d.Cfg.HTTP.BasePath,
 		BaseURL:       d.Cfg.HTTP.BaseURL,
 		Version:       version.Default(),
+		BrandName:     brandName,
 		Caps:          d.Caps,
 		Principal:     pp,
 		Locale:        loc,
@@ -98,8 +102,8 @@ func (d Deps) Base(r *http.Request, title string) web.LayoutData {
 		Translator:    i18n.TranslatorFrom(r.Context()),
 		CurrentPath:   r.URL.RequestURI(),
 		SupportedLocs: supported,
-		Themes:        web.Themes(),
-		ColorModes:    web.ColorModes(),
+		Theme:         theme,
+		ThemeAttr:     theme.Attr(),
 		RequestID:     reqid.FromContext(r.Context()),
 		Nonce:         middleware.NonceFrom(r.Context()),
 		CSPEnforced:   d.Cfg.HTTP.CSP.Enabled && !d.Cfg.HTTP.CSP.ReportOnly,
@@ -141,6 +145,7 @@ func (d Deps) layout(r *http.Request, title string, nav web.ActiveNav, pinnedOrg
 		return base
 	}
 	base.ActiveOrg.Role = capitaliseRole(session.PrincipalFrom(tctx).HeldRole)
+	base.CanManageMembers = authz.Can(tctx, authz.MembersWrite) == nil
 	if d.Projects == nil {
 		return base
 	}
@@ -178,7 +183,7 @@ func (d Deps) OrgFragmentBase(sc OrgScope) web.LayoutData { return d.fragmentBas
 
 func (d Deps) fragmentBase(r *http.Request, o *org.Org) web.LayoutData {
 	l := d.Base(r, "")
-	l.ActiveOrg = &web.ActiveOrg{ID: o.ID.String(), Slug: o.Slug, Name: o.Name}
+	l.ActiveOrg = &web.ActiveOrg{ID: o.ID.String(), Slug: o.Slug, Name: o.Name, System: o.System}
 	return l
 }
 
@@ -213,7 +218,7 @@ func (d Deps) ProjectScopeFor(w http.ResponseWriter, r *http.Request, orgID uuid
 func splitOrgs(items []*org.Org, activeID uuid.UUID) (active *web.ActiveOrg, others []web.ActiveOrg) { //nolint:nonamedreturns // two return values differ in role
 	others = make([]web.ActiveOrg, 0, len(items))
 	for _, o := range items {
-		summary := web.ActiveOrg{ID: o.ID.String(), Slug: o.Slug, Name: o.Name}
+		summary := web.ActiveOrg{ID: o.ID.String(), Slug: o.Slug, Name: o.Name, System: o.System}
 		if o.ID == activeID {
 			a := summary
 			active = &a
@@ -222,11 +227,11 @@ func splitOrgs(items []*org.Org, activeID uuid.UUID) (active *web.ActiveOrg, oth
 		others = append(others, summary)
 	}
 	if active == nil && len(items) > 0 {
-		a := web.ActiveOrg{ID: items[0].ID.String(), Slug: items[0].Slug, Name: items[0].Name}
+		a := web.ActiveOrg{ID: items[0].ID.String(), Slug: items[0].Slug, Name: items[0].Name, System: items[0].System}
 		active = &a
 		others = others[:0]
 		for _, o := range items[1:] {
-			others = append(others, web.ActiveOrg{ID: o.ID.String(), Slug: o.Slug, Name: o.Name})
+			others = append(others, web.ActiveOrg{ID: o.ID.String(), Slug: o.Slug, Name: o.Name, System: o.System})
 		}
 	}
 	return active, others
@@ -303,9 +308,16 @@ func RenderStatus(w http.ResponseWriter, r *http.Request, status int, c templ.Co
 	}
 }
 
+// SECURITY: a failed request's query can carry upstream text (an OIDC callback's code and state), so every error page's chrome links back to the bare path.
+func (d Deps) errorBase(r *http.Request, title string) web.LayoutData {
+	base := d.Base(r, title)
+	base.CurrentPath = r.URL.EscapedPath()
+	return base
+}
+
 // ErrorPage renders the error.templ full page with the given status/title/message.
 func (d Deps) ErrorPage(w http.ResponseWriter, r *http.Request, status int, title, msg string, cause ...error) {
-	base := d.Base(r, title)
+	base := d.errorBase(r, title)
 	view := templates.ErrorView{
 		Status: status, Title: title, Message: msg,
 		RequestID: reqid.FromContext(r.Context()),

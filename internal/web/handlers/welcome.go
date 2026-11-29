@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"cmp"
 	"net/http"
 	"strings"
 	"time"
@@ -98,24 +97,17 @@ func (h *WelcomeHandler) needsWelcome(p session.Principal) bool {
 }
 
 func (h *WelcomeHandler) view(p session.Principal, retTo, errMsg string) templates.WelcomeView {
+	terms, privacy := h.legalURLs()
 	return templates.WelcomeView{
 		Email:          p.Email,
 		Name:           p.Name,
 		AskDisplayName: strings.TrimSpace(p.Name) == "",
 		AskAccept:      h.Cfg.Compliance.RequireAcceptance && p.TermsAcceptedAt.IsZero(),
-		TermsURL:       h.termsURL(),
-		PrivacyURL:     h.privacyURL(),
+		TermsURL:       terms,
+		PrivacyURL:     privacy,
 		ReturnTo:       retTo,
 		Error:          errMsg,
 	}
-}
-
-func (h *WelcomeHandler) termsURL() string {
-	return cmp.Or(strings.TrimSpace(h.Cfg.Compliance.TermsURL), web.Path(h.Cfg.HTTP.BasePath, "/terms"))
-}
-
-func (h *WelcomeHandler) privacyURL() string {
-	return cmp.Or(strings.TrimSpace(h.Cfg.Compliance.PrivacyURL), web.Path(h.Cfg.HTTP.BasePath, "/privacy"))
 }
 
 // WelcomeGate redirects signed-in users to /welcome when compliance requires acceptance and their session's TermsAcceptedAt is zero.
@@ -150,6 +142,8 @@ func isWelcomeSkipped(path string) bool {
 	case path == "/welcome",
 		path == "/login",
 		path == "/logout",
+		path == "/locale",
+		path == "/theme",
 		path == "/onboard",
 		path == "/signup/complete",
 		path == "/terms",

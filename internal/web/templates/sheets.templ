@@ -62,7 +62,7 @@ type SheetPreview struct {
 }
 
 templ SheetSection(d web.LayoutData, v SheetsView) {
-	<section id="sheets-section">
+	<section id="sheets-section" class="flex min-w-0 flex-col gap-6">
 		if v.Error != "" {
 			<div data-error="sheets">
 				@ErrorBanner(d, v.Error, v.ErrorCode)
@@ -78,25 +78,24 @@ templ SheetSection(d web.LayoutData, v SheetsView) {
 							hx-status:5xx="target:#hx-error swap:innerHTML"
 							hx-target="#sheets-section"
 							hx-swap="outerHTML"
-							class="inline-flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm font-medium text-foreground shadow-sm hover:bg-muted/60"
+							class={ ButtonClass(ButtonSecondary) }
 						>
-							@icons.Icon("plus", "h-4 w-4")
+							@icons.Icon("plus", "size-4 shrink-0")
 							<span>{ d.Tr("sheets.fix_id_column") }</span>
 						</button>
-						<p class="mt-1.5 text-xs text-muted-foreground">{ d.Tr("sheets.fix_id_column_hint") }</p>
+						<p class="mt-1.5 text-xs text-base-content/70">{ d.Tr("sheets.fix_id_column_hint") }</p>
 					</div>
 				}
 			</div>
 		}
 		if v.Notice != "" {
-			<div data-notice="sheets" class="mt-6 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200">
+			<div data-notice="sheets" role="status" class="alert alert-soft alert-success text-sm">
 				<p>{ v.Notice }</p>
 			</div>
 		}
 		if len(v.Spreadsheets) == 0 {
-			<div class="mt-6 rounded-lg border border-dashed border-border bg-card p-8 text-center">
-				<p class="text-sm text-muted-foreground">{ d.Tr("sheets.needs_spreadsheet") }</p>
-				<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets")) } class="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">{ d.Tr("nav.spreadsheets") }</a>
+			<div data-empty="sheets">
+				@EmptyState(d, EmptyStateProps{Icon: "file-spreadsheet", Title: d.Tr("sheets.needs_spreadsheet"), CTA: &ButtonProps{Label: d.Tr("nav.spreadsheets"), Href: d.ProjectPath(v.ProjectSlug, "/spreadsheets")}})
 			</div>
 		} else {
 			<form
@@ -109,70 +108,69 @@ templ SheetSection(d web.LayoutData, v SheetsView) {
 				hx-status:5xx="target:#hx-error swap:innerHTML"
 				hx-target="#sheets-section"
 				hx-swap="outerHTML"
-				class="mt-6 rounded-lg border border-border bg-card p-4 shadow-sm"
+				class="card min-w-0 border border-base-300 bg-base-100"
 			>
-				<h2 class="text-sm font-semibold text-foreground">{ d.Tr("sheets.publish_heading") }</h2>
-				<p class="mt-1 text-xs text-muted-foreground">{ d.Tr("sheets.publish_subtitle") }</p>
-				<div class="mt-4 grid gap-4 sm:grid-cols-2">
+				<div class="card-body min-w-0 gap-4 p-4 sm:p-6">
 					<div>
-						<label for="sheet-spreadsheet" class="block text-sm font-medium text-foreground/90">{ d.Tr("sheets.spreadsheet") }</label>
-						<select id="sheet-spreadsheet" name="spreadsheet_id" required class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring">
-							for _, s := range v.Spreadsheets {
-								<option value={ s.Value } selected?={ s.Value == v.SpreadsheetID }>{ s.Label }</option>
-							}
-						</select>
+						<h2 class="card-title text-base">{ d.Tr("sheets.publish_heading") }</h2>
+						<p class="mt-1 text-sm text-base-content/70">{ d.Tr("sheets.publish_subtitle") }</p>
 					</div>
-					<div>
-						<label for="sheet-tab" class="block text-sm font-medium text-foreground/90">{ d.Tr("sheets.tab") }</label>
-						<input id="sheet-tab" name="tab" type="text" value={ v.Tab } placeholder={ d.Tr("sheets.tab_placeholder") } class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"/>
-						<p class="mt-1.5 text-xs text-muted-foreground">{ d.Tr("sheets.tab_hint") }</p>
+					<div class="grid min-w-0 gap-4 sm:grid-cols-2">
+						@FormField(d, FieldProps{ID: "sheet-spreadsheet", Label: d.Tr("sheets.spreadsheet"), Required: true}) {
+							<select name="spreadsheet_id" class="select w-full lg:select-sm" { InputAttrs(FieldProps{ID: "sheet-spreadsheet", Required: true})... }>
+								for _, s := range v.Spreadsheets {
+									<option value={ s.Value } selected?={ s.Value == v.SpreadsheetID }>{ s.Label }</option>
+								}
+							</select>
+						}
+						@FormField(d, FieldProps{ID: "sheet-tab", Label: d.Tr("sheets.tab"), Help: d.Tr("sheets.tab_hint")}) {
+							<input name="tab" type="text" value={ v.Tab } placeholder={ d.Tr("sheets.tab_placeholder") } class={ InputClass() } { InputAttrs(FieldProps{ID: "sheet-tab", Help: d.Tr("sheets.tab_hint")})... }/>
+						}
+						@FormField(d, FieldProps{ID: "sheet-slug", Label: d.Tr("common.slug"), Help: d.Tr("sheets.slug_hint"), Required: true}) {
+							<input name="slug" type="text" dir="ltr" value={ v.Slug } pattern="[a-z0-9][a-z0-9-]*" placeholder={ d.Tr("sheets.slug_placeholder") } class={ InputClass() + " font-mono" } { InputAttrs(FieldProps{ID: "sheet-slug", Help: d.Tr("sheets.slug_hint"), Required: true})... }/>
+						}
+						@FormField(d, FieldProps{ID: "sheet-ttl", Label: d.Tr("sheets.cache_ttl"), Help: d.Tr("sheets.cache_ttl_hint")}) {
+							<input name="cache_ttl" type="number" min="0" max="86400" step="1" value={ v.CacheTTL } class={ InputClass() } { InputAttrs(FieldProps{ID: "sheet-ttl", Help: d.Tr("sheets.cache_ttl_hint")})... }/>
+						}
 					</div>
+					@visibilityFields(d, v.Public)
+					@writableField(d, v.Writable)
 					<div>
-						<label for="sheet-slug" class="block text-sm font-medium text-foreground/90">{ d.Tr("common.slug") }</label>
-						<input id="sheet-slug" name="slug" type="text" required value={ v.Slug } pattern="[a-z0-9][a-z0-9-]*" placeholder={ d.Tr("sheets.slug_placeholder") } class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"/>
-						<p class="mt-1.5 text-xs text-muted-foreground">{ d.Tr("sheets.slug_hint") }</p>
-					</div>
-					<div>
-						<label for="sheet-ttl" class="block text-sm font-medium text-foreground/90">{ d.Tr("sheets.cache_ttl") }</label>
-						<input id="sheet-ttl" name="cache_ttl" type="number" min="0" max="86400" step="1" value={ v.CacheTTL } class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"/>
-						<p class="mt-1.5 text-xs text-muted-foreground">{ d.Tr("sheets.cache_ttl_hint") }</p>
+						@AppButton(ButtonProps{Type: "submit", Label: d.Tr("sheets.publish_submit"), Icon: "plus"})
 					</div>
 				</div>
-				@visibilityFields(d, v.Public)
-				@writableField(d, v.Writable)
-				<button type="submit" class="mt-4 inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">
-					@icons.Icon("plus", "h-4 w-4")
-					<span>{ d.Tr("sheets.publish_submit") }</span>
-				</button>
 			</form>
 		}
-		if len(v.Rows) == 0 {
-			<div data-empty="sheets" class="mt-6 rounded-lg border border-dashed border-border bg-card p-8 text-center">
-				<p class="text-sm text-muted-foreground">{ d.Tr("sheets.empty") }</p>
+		if len(v.Rows) == 0 && len(v.Spreadsheets) > 0 {
+			<div data-empty="sheets" class="card border border-dashed border-base-300 bg-base-100">
+				<div class="card-body items-center gap-2 p-8 text-center">
+					@icons.Icon("table-2", "size-8 text-base-content/70")
+					<p class="text-sm text-base-content/70">{ d.Tr("sheets.empty") }</p>
+				</div>
 			</div>
-		} else {
-			<ul class="mt-6 divide-y divide-border/50 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+		} else if len(v.Rows) > 0 {
+			<ul class="list min-w-0 rounded-box border border-base-300 bg-base-100">
 				for _, s := range v.Rows {
 					<li>
-						<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets/"+s.ID)) } class="group flex items-center gap-3 px-4 py-3 hover:bg-muted/60">
-							<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground group-hover:text-foreground">
-								@icons.Icon("table-2", "h-4 w-4")
+						<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets/"+s.ID)) } class="group flex min-w-0 items-center gap-3 px-4 py-3 transition hover:bg-base-200">
+							<span class="grid size-9 shrink-0 place-items-center rounded-field border border-base-300 bg-base-200 text-base-content/70 group-hover:text-base-content">
+								@icons.Icon("table-2", "size-4")
 							</span>
 							<span class="min-w-0 flex-1">
-								<span class="flex items-center gap-2">
-									<span class="truncate font-mono text-sm font-medium text-foreground">{ s.Slug }</span>
+								<span class="flex min-w-0 flex-wrap items-center gap-2">
+									<span class="truncate font-mono text-sm font-medium" dir="ltr">{ s.Slug }</span>
 									if s.Public {
-										<span class="inline-flex items-center rounded-full bg-red-50 px-2 py-0.5 text-xs font-medium text-red-800 ring-1 ring-inset ring-red-200 dark:bg-red-500/15 dark:text-red-300">{ d.Tr("sheets.public_badge") }</span>
+										@Badge(ToneDanger, d.Tr("sheets.public_badge"))
 									}
 									if s.Writable {
-										<span data-writable-badge class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300">{ d.Tr("sheets.writable_badge") }</span>
+										<span data-writable-badge class={ badgeClass(ToneWarning) }>{ d.Tr("sheets.writable_badge") }</span>
 									}
 								</span>
-								<span class="mt-0.5 block truncate text-xs text-muted-foreground">
+								<span class="mt-0.5 block truncate text-xs text-base-content/70">
 									{ s.SpreadsheetTitle + " · " + s.Tab + " · " + s.TTL }
 								</span>
 							</span>
-							@icons.Icon("chevron-right", "h-4 w-4 shrink-0 text-muted-foreground/50")
+							@icons.Icon("chevron-right", "size-4 shrink-0 text-base-content/50 rtl:rotate-180")
 						</a>
 					</li>
 				}
@@ -183,21 +181,21 @@ templ SheetSection(d web.LayoutData, v SheetsView) {
 
 // visibilityFields hides the public option entirely when the deployment disables public sheets.
 templ visibilityFields(d web.LayoutData, public bool) {
-	<fieldset class="mt-4">
-		<legend class="text-sm font-medium text-foreground/90">{ d.Tr("sheets.visibility") }</legend>
-		<label class="mt-2 flex items-center gap-2 text-sm text-foreground">
-			<input type="radio" name="visibility" value="key" checked?={ !public } class="size-4"/>
+	<fieldset class="fieldset min-w-0 py-0">
+		<legend class="fieldset-legend pt-0 text-sm">{ d.Tr("sheets.visibility") }</legend>
+		<label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm lg:min-h-8">
+			<input type="radio" name="visibility" value="key" checked?={ !public } class="radio radio-sm"/>
 			<span>{ d.Tr("sheets.visibility_key") }</span>
 		</label>
 		if d.Caps.PublicSheets {
-			<label class="mt-2 flex items-center gap-2 text-sm text-foreground">
-				<input type="radio" name="visibility" value="public" checked?={ public } class="size-4"/>
+			<label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm lg:min-h-8">
+				<input type="radio" name="visibility" value="public" checked?={ public } class="radio radio-sm"/>
 				<span>{ d.Tr("sheets.visibility_public") }</span>
 			</label>
-			<div data-public-warning class="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-200">
+			<div data-public-warning role="note" class="alert alert-soft alert-error mt-1 flex-col items-start gap-2 text-xs">
 				<p>{ d.Tr("sheets.public_warning") }</p>
-				<label class="mt-2 flex items-start gap-2">
-					<input type="checkbox" name="public_ack" value="1" class="mt-0.5 size-4"/>
+				<label class="flex cursor-pointer items-start gap-2">
+					<input type="checkbox" name="public_ack" value="1" class="checkbox checkbox-sm"/>
 					<span>{ d.Tr("sheets.public_ack") }</span>
 				</label>
 			</div>
@@ -207,28 +205,25 @@ templ visibilityFields(d web.LayoutData, public bool) {
 
 // SECURITY: the flag is enforced on the server; this checkbox only carries the operator's intent.
 templ writableField(d web.LayoutData, writable bool) {
-	<fieldset class="mt-4">
-		<label class={ "flex items-start gap-2 text-sm text-foreground", templ.KV("opacity-60", !writable && !heldIn(d, authz.SheetsEnableWrites)) }>
+	<fieldset class="fieldset min-w-0 py-0">
+		<label class={ "flex cursor-pointer items-start gap-2 text-sm", templ.KV("opacity-60", !writable && !heldIn(d, authz.SheetsEnableWrites)) }>
 			<input data-writable type="checkbox" name="writable" value="1" checked?={ writable } disabled?={ !writable && !heldIn(d, authz.SheetsEnableWrites) } if !writable && !heldIn(d, authz.SheetsEnableWrites) {
 				aria-describedby="sheet-writes-reason"
-			} class="mt-0.5 size-4 shrink-0"/>
+			} class="checkbox checkbox-sm mt-0.5 shrink-0"/>
 			<span>
 				{ d.Tr("sheets.writable") }
-				<span class="mt-0.5 block text-xs text-muted-foreground">{ d.Tr("sheets.writable_hint") }</span>
+				<span class="mt-0.5 block text-xs text-base-content/70">{ d.Tr("sheets.writable_hint") }</span>
 			</span>
 		</label>
 		if !writable && !heldIn(d, authz.SheetsEnableWrites) {
-			<p id="sheet-writes-reason" class="mt-1 text-xs text-muted-foreground">{ d.Tr("writes.managers_only") }</p>
+			<p id="sheet-writes-reason" class="text-xs text-base-content/70">{ d.Tr("writes.managers_only") }</p>
 		}
 	</fieldset>
 }
 
 templ SheetsPage(d web.LayoutData, v SheetsView) {
 	<div>
-		<header class="border-b border-border pb-4">
-			<h1 class="text-2xl font-semibold text-foreground">{ d.Tr("nav.sheets") }</h1>
-			<p class="mt-1 text-sm text-muted-foreground">{ d.Tr("sheets.subtitle") }</p>
-		</header>
+		@PageHeader(d, PageHeaderProps{Title: d.Tr("nav.sheets"), Subtitle: d.Tr("sheets.subtitle")})
 		@SheetSection(d, v)
 	</div>
 }
@@ -238,21 +233,41 @@ templ SheetsLayout(d web.LayoutData, v SheetsView) {
 }
 
 templ SheetPage(d web.LayoutData, v SheetView) {
-	<div class="mx-auto max-w-3xl">
-		<header class="border-b border-border pb-4">
-			<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets")) } class="text-xs text-muted-foreground hover:text-foreground">{ "← " + d.Tr("nav.sheets") }</a>
-			<h1 class="mt-2 font-mono text-2xl font-semibold text-foreground">{ v.Slug }</h1>
-			<p class="mt-1 text-sm text-muted-foreground">{ v.SpreadsheetTitle }</p>
-		</header>
+	<div class="mx-auto flex max-w-3xl min-w-0 flex-col gap-6">
+		<div>
+			<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets")) } class="link link-hover inline-flex min-h-11 items-center gap-1 text-xs text-base-content/70 lg:min-h-6">
+				@icons.Icon("chevron-right", "size-3.5 rotate-180 rtl:rotate-0")
+				{ d.Tr("nav.sheets") }
+			</a>
+			<header class="mt-1">
+				<h1 class="font-mono text-xl font-semibold break-all" dir="ltr">{ v.Slug }</h1>
+				<p class="mt-1 text-sm text-base-content/70">{ v.SpreadsheetTitle }</p>
+			</header>
+		</div>
 		if v.Error != "" {
 			<div data-error="sheet">
 				@ErrorBanner(d, v.Error, v.ErrorCode)
 			</div>
 		}
-		<div class="mt-6 rounded-lg border border-border bg-card p-4 shadow-sm">
-			<h2 class="text-sm font-semibold text-foreground">{ d.Tr("sheets.endpoints_heading") }</h2>
-			<p class="mt-1 text-xs text-muted-foreground">{ d.Tr("sheets.endpoints_subtitle") }</p>
-			<ul data-endpoints class="mt-3 divide-y divide-border/50 overflow-hidden rounded-md border border-border">
+		<form method="post" action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets/"+v.ID)) } class="card min-w-0 border border-base-300 bg-base-100">
+			<div class="card-body min-w-0 gap-4 p-4 sm:p-6">
+				<div class="grid min-w-0 gap-4 sm:grid-cols-2">
+					@FormField(d, FieldProps{ID: "sheet-edit-tab", Label: d.Tr("sheets.tab")}) {
+						<input id="sheet-edit-tab" name="tab" type="text" value={ v.Tab } class={ InputClass() }/>
+					}
+					@FormField(d, FieldProps{ID: "sheet-edit-ttl", Label: d.Tr("sheets.cache_ttl")}) {
+						<input id="sheet-edit-ttl" name="cache_ttl" type="number" min="0" max="86400" step="1" value={ v.CacheTTL } class={ InputClass() }/>
+					}
+				</div>
+				@visibilityFields(d, v.Public)
+				@writableField(d, v.Writable)
+				<div>
+					@AppButton(ButtonProps{Type: "submit", Label: d.Tr("common.save")})
+				</div>
+			</div>
+		</form>
+		@Card(CardProps{Title: d.Tr("sheets.endpoints_heading"), Description: d.Tr("sheets.endpoints_subtitle")}) {
+			<ul data-endpoints class="list min-w-0 rounded-box border border-base-300">
 				@endpointRow(d, v, "GET", v.DataURL, d.Tr("sheets.endpoint_rows"), authn.ScopeSheetsRead, false)
 				@endpointRow(d, v, "GET", v.DataURL+"/rows/$ROW_ID", d.Tr("sheets.endpoint_row_by_id"), authn.ScopeSheetsRead, false)
 				@endpointRow(d, v, "GET", v.DataURL+"/capabilities", d.Tr("sheets.endpoint_capabilities"), authn.ScopeSheetsRead, false)
@@ -266,69 +281,53 @@ templ SheetPage(d web.LayoutData, v SheetView) {
 			</ul>
 			@curlCopyScript(d.Nonce)
 			if v.Public {
-				<p data-public-warning class="mt-2 text-xs text-red-700 dark:text-red-300">{ d.Tr("sheets.public_warning") }</p>
+				<p data-public-warning class="mt-2 text-xs text-error">{ d.Tr("sheets.public_warning") }</p>
 			} else {
-				<p class="mt-2 text-xs text-muted-foreground">{ d.Tr("sheets.url_key_hint") }</p>
+				<p class="mt-2 text-xs text-base-content/70">{ d.Tr("sheets.url_key_hint") }</p>
 			}
-		</div>
-		<form method="post" action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets/"+v.ID)) } class="mt-6 rounded-lg border border-border bg-card p-4 shadow-sm">
-			<div class="grid gap-4 sm:grid-cols-2">
-				<div>
-					<label for="sheet-edit-tab" class="block text-sm font-medium text-foreground/90">{ d.Tr("sheets.tab") }</label>
-					<input id="sheet-edit-tab" name="tab" type="text" value={ v.Tab } class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"/>
+		}
+		<section class="card min-w-0 border border-base-300 bg-base-100">
+			<div class="card-body min-w-0 gap-4 p-4 sm:p-6">
+				<div class="flex flex-wrap items-start justify-between gap-3">
+					<div class="min-w-0 flex-[1_1_12rem]">
+						<h2 class="card-title text-base">{ d.Tr("sheets.preview_heading") }</h2>
+						<p class="mt-1 text-sm text-base-content/70">{ d.Tr("sheets.preview_subtitle") }</p>
+					</div>
+					<div class="flex flex-wrap items-center gap-3">
+						<span id="purge-status" role="status" class="text-xs text-base-content/70"></span>
+						<form
+							method="post"
+							action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets/"+v.ID+"/purge")) }
+							hx-post={ d.ProjectPath(v.ProjectSlug, "/sheets/"+v.ID+"/purge") }
+							hx-nonce={ d.Nonce }
+							hx-disable="find button, find input"
+							hx-status:4xx="target:#hx-error swap:innerHTML"
+							hx-status:5xx="target:#hx-error swap:innerHTML"
+							hx-target="#purge-status"
+							hx-swap="innerHTML"
+							class="inline"
+						>
+							@AppButton(ButtonProps{Type: "submit", Kind: ButtonSecondary, Label: d.Tr("sheets.purge"), Icon: "refresh-cw"})
+						</form>
+					</div>
 				</div>
-				<div>
-					<label for="sheet-edit-ttl" class="block text-sm font-medium text-foreground/90">{ d.Tr("sheets.cache_ttl") }</label>
-					<input id="sheet-edit-ttl" name="cache_ttl" type="number" min="0" max="86400" step="1" value={ v.CacheTTL } class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"/>
-				</div>
-			</div>
-			@visibilityFields(d, v.Public)
-			@writableField(d, v.Writable)
-			<button type="submit" class="mt-4 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">{ d.Tr("common.save") }</button>
-		</form>
-		<div class="mt-6 rounded-lg border border-border bg-card p-4 shadow-sm">
-			<div class="flex items-center justify-between gap-3">
-				<div>
-					<h2 class="text-sm font-semibold text-foreground">{ d.Tr("sheets.preview_heading") }</h2>
-					<p class="mt-1 text-xs text-muted-foreground">{ d.Tr("sheets.preview_subtitle") }</p>
-				</div>
-				<div class="flex items-center gap-3">
-					<span id="purge-status" class="text-xs text-muted-foreground"></span>
-					<form
-						method="post"
-						action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets/"+v.ID+"/purge")) }
-						hx-post={ d.ProjectPath(v.ProjectSlug, "/sheets/"+v.ID+"/purge") }
-						hx-nonce={ d.Nonce }
-						hx-disable="find button, find input"
-						hx-status:4xx="target:#hx-error swap:innerHTML"
-						hx-status:5xx="target:#hx-error swap:innerHTML"
-						hx-target="#purge-status"
-						hx-swap="innerHTML"
-						class="inline"
-					>
-						<button type="submit" class="inline-flex items-center gap-2 rounded-md border border-border bg-background px-3 py-1.5 text-sm text-foreground shadow-sm hover:bg-muted">
-							@icons.Icon("refresh-cw", "h-4 w-4")
-							<span>{ d.Tr("sheets.purge") }</span>
-						</button>
-					</form>
+				<div
+					id="sheet-preview"
+					hx-get={ d.ProjectPath(v.ProjectSlug, "/sheets/"+v.ID+"/preview") }
+					hx-nonce={ d.Nonce }
+					hx-status:4xx="target:#hx-error swap:innerHTML"
+					hx-status:5xx="target:#hx-error swap:innerHTML"
+					hx-trigger="load"
+					hx-swap="innerHTML"
+					class="min-w-0 text-sm text-base-content/70"
+				>
+					{ d.Tr("common.loading") }
 				</div>
 			</div>
-			<div
-				id="sheet-preview"
-				hx-get={ d.ProjectPath(v.ProjectSlug, "/sheets/"+v.ID+"/preview") }
-				hx-nonce={ d.Nonce }
-				hx-status:4xx="target:#hx-error swap:innerHTML"
-				hx-status:5xx="target:#hx-error swap:innerHTML"
-				hx-trigger="load"
-				hx-swap="innerHTML"
-				class="mt-4 text-sm text-muted-foreground"
-			>
-				{ d.Tr("common.loading") }
-			</div>
-		</div>
-		<form method="post" action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets/"+v.ID+"/delete")) } class="mt-6">
+		</section>
+		<form method="post" action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets/"+v.ID+"/delete")) }>
 			<button type="submit" class={ dangerButton }>
-				@icons.Icon("trash-2", "h-4 w-4")
+				@icons.Icon("trash-2", "size-4 shrink-0")
 				<span>{ d.Tr("sheets.delete") }</span>
 			</button>
 		</form>
@@ -347,42 +346,42 @@ templ SheetPreviewFragment(d web.LayoutData, v SheetPreview) {
 			@ErrorBanner(d, v.Failure, v.FailureCode)
 		</div>
 	} else {
-		<div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+		<div class="flex flex-wrap items-center gap-2 text-xs text-base-content/70">
 			if v.Cached {
-				<span class="rounded-full border border-border px-2 py-0.5">{ d.Tr("sheets.badge_cached") }</span>
+				@Badge(ToneNeutral, d.Tr("sheets.badge_cached"))
 			} else {
-				<span class="rounded-full border border-border px-2 py-0.5">{ d.Tr("sheets.badge_fresh") }</span>
+				@Badge(ToneNeutral, d.Tr("sheets.badge_fresh"))
 			}
 			if v.Stale {
-				<span class="rounded-full border border-amber-300 px-2 py-0.5 text-amber-800 dark:text-amber-300">{ d.Tr("sheets.badge_stale") }</span>
+				@Badge(ToneWarning, d.Tr("sheets.badge_stale"))
 			}
-			<span class="font-mono">{ v.ETag }</span>
-			<span>{ v.FetchedAt }</span>
+			<span class="font-mono break-all" dir="ltr">{ v.ETag }</span>
+			@LocalTime(v.FetchedAt)
 		</div>
 		if len(v.Warnings) > 0 {
-			<ul data-warnings class="mt-3 space-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200">
+			<ul data-warnings role="note" class="alert alert-soft alert-warning mt-3 flex-col items-start gap-1 text-xs">
 				for _, warn := range v.Warnings {
 					<li>{ warn }</li>
 				}
 			</ul>
 		}
 		if len(v.Rows) == 0 {
-			<p data-empty="preview" class="mt-3 text-sm text-muted-foreground">{ d.Tr("sheets.preview_empty") }</p>
+			<p data-empty="preview" class="mt-3 text-sm text-base-content/70">{ d.Tr("sheets.preview_empty") }</p>
 		} else {
-			<div class="mt-3 overflow-x-auto rounded-md border border-border">
-				<table class="w-full text-left text-xs">
-					<thead class="bg-muted/60">
+			<div class="mt-3 overflow-x-auto rounded-box border border-base-300">
+				<table class="w-full text-start text-xs">
+					<thead class="bg-base-200">
 						<tr>
 							for _, col := range v.Columns {
-								<th class="whitespace-nowrap px-3 py-2 font-mono font-medium text-foreground">{ col }</th>
+								<th class="px-3 py-2 font-mono font-medium whitespace-nowrap">{ col }</th>
 							}
 						</tr>
 					</thead>
 					<tbody>
 						for _, row := range v.Rows {
-							<tr class="border-t border-border/60">
+							<tr class="border-t border-base-300">
 								for _, cell := range row {
-									<td class="whitespace-nowrap px-3 py-1.5 text-foreground/90">{ cell }</td>
+									<td class="px-3 py-1.5 whitespace-nowrap">{ cell }</td>
 								}
 							</tr>
 						}
@@ -390,7 +389,7 @@ templ SheetPreviewFragment(d web.LayoutData, v SheetPreview) {
 				</table>
 			</div>
 			if v.Truncated {
-				<p class="mt-2 text-xs text-muted-foreground">{ d.Tr("sheets.preview_truncated") }</p>
+				<p class="mt-2 text-xs text-base-content/70">{ d.Tr("sheets.preview_truncated") }</p>
 			}
 		}
 	}
@@ -399,10 +398,10 @@ templ SheetPreviewFragment(d web.LayoutData, v SheetPreview) {
 // SheetPurged is the purge button's HTMX response.
 templ SheetPurged(d web.LayoutData, failure, code string) {
 	if failure != "" {
-		<span data-error="purge" class="text-red-600 dark:text-red-400">
+		<span data-error="purge" class="text-error">
 			{ failure }
 			if code != "" {
-				<span class="ml-1 font-mono">{ "(" + code + ")" }</span>
+				<span class="ms-1 font-mono">{ "(" + code + ")" }</span>
 			}
 		</span>
 	} else {
@@ -414,16 +413,16 @@ templ SheetPurged(d web.LayoutData, failure, code string) {
 // they stay listed when writes are off so the toggle that unlocks them is discoverable.
 templ endpointRow(d web.LayoutData, v SheetView, method, path, hint, scope string, needsWrite bool) {
 	<li
-		class={ "flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5", templ.KV("opacity-50", needsWrite && !v.Writable) }
+		class={ "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5", templ.KV("opacity-50", needsWrite && !v.Writable) }
 		if needsWrite && !v.Writable {
 			data-endpoint-disabled
 		}
 	>
-		<span class={ "shrink-0 rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold", methodBadgeClass(method) }>{ method }</span>
-		<code class="min-w-0 flex-1 break-all font-mono text-xs text-foreground">{ path }</code>
-		<span class="shrink-0 rounded border border-border px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{ scope }</span>
+		<span class={ methodBadgeClass(method) }>{ method }</span>
+		<code class="min-w-0 flex-1 font-mono text-xs break-all" dir="ltr">{ path }</code>
+		<span class="badge badge-sm badge-outline shrink-0 font-mono text-base-content/70">{ scope }</span>
 		if needsWrite && !v.Writable {
-			<span class="shrink-0 text-xs text-muted-foreground">{ d.Tr("sheets.endpoint_needs_writable") }</span>
+			<span class="shrink-0 text-xs text-base-content/70">{ d.Tr("sheets.endpoint_needs_writable") }</span>
 		} else {
 			<button
 				type="button"
@@ -434,24 +433,25 @@ templ endpointRow(d web.LayoutData, v SheetView, method, path, hint, scope strin
 				data-copied-label={ d.Tr("common.copied") }
 				class={ curlCopyButton }
 			>
-				@icons.Icon("clipboard", "h-3.5 w-3.5")
+				@icons.Icon("clipboard", "size-3.5 shrink-0")
 				<span data-copy-label>{ d.Tr("sheets.copy_curl") }</span>
 			</button>
 		}
-		<p class="w-full text-xs text-muted-foreground">{ hint }</p>
+		<p class="w-full text-xs text-base-content/70">{ hint }</p>
 	</li>
 }
 
 func methodBadgeClass(method string) string {
+	const base = "badge badge-sm badge-soft shrink-0 font-mono font-semibold "
 	switch method {
 	case "DELETE":
-		return "bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300"
+		return base + "badge-error"
 	case "POST":
-		return "bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300"
+		return base + "badge-info"
 	case "PUT", "PATCH":
-		return "bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+		return base + "badge-warning"
 	}
-	return "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+	return base + "badge-success"
 }
 
 // publicFlag reports whether the curl may omit the bearer header: only a public sheet's read is keyless.
@@ -464,11 +464,11 @@ func publicFlag(public bool, method string) string {
 
 // Destructive-action styling, shared so every delete control reads the same.
 const (
-	dangerIconButton = "rounded p-1.5 text-red-600 transition hover:bg-red-50 hover:text-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:text-red-400 dark:hover:bg-red-950/40 dark:hover:text-red-300"
-	dangerButton     = "inline-flex items-center gap-2 rounded-md border border-red-300 px-3 py-2 text-sm font-medium text-red-700 shadow-sm transition hover:border-red-400 hover:bg-red-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-500 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/40"
+	dangerIconButton = "btn btn-ghost btn-square shrink-0 text-error lg:btn-sm"
+	dangerButton     = "btn btn-outline btn-error shrink-0 whitespace-nowrap lg:btn-sm"
 )
 
-const curlCopyButton = "inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground shadow-sm transition hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+const curlCopyButton = "btn btn-outline btn-sm shrink-0 whitespace-nowrap max-lg:btn-md"
 
 // curlCopyScript copies a ready-to-run curl for every [data-copy-curl] button.
 templ curlCopyScript(nonce string) {

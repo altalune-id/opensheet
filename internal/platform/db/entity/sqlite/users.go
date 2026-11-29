@@ -15,6 +15,10 @@ type Users struct {
 	PasswordHash    sqlite.ColumnString
 	IsAdmin         sqlite.ColumnInteger
 	Locale          sqlite.ColumnString
+	Theme           sqlite.ColumnString
+	ColorMode       sqlite.ColumnString
+	TipsSeen        sqlite.ColumnString
+	LastProjectID   sqlite.ColumnString
 	TermsAcceptedAt sqlite.ColumnString
 	CreatedAt       sqlite.ColumnString
 	UpdatedAt       sqlite.ColumnString
@@ -34,10 +38,14 @@ func NewUsers(tablePrefix string) *Users {
 		passwordHash    = sqlite.StringColumn("password_hash")
 		isAdmin         = sqlite.IntegerColumn("is_admin")
 		locale          = sqlite.StringColumn("locale")
+		theme           = sqlite.StringColumn("theme")
+		colorMode       = sqlite.StringColumn("color_mode")
+		tipsSeen        = sqlite.StringColumn("tips_seen")
+		lastProjectID   = sqlite.StringColumn("last_project_id")
 		termsAcceptedAt = sqlite.StringColumn("terms_accepted_at")
 		createdAt       = sqlite.StringColumn("created_at")
 		updatedAt       = sqlite.StringColumn("updated_at")
-		all             = sqlite.ColumnList{id, idpIssuer, idpSubject, email, name, avatarURL, passwordHash, isAdmin, locale, termsAcceptedAt, createdAt, updatedAt}
+		all             = sqlite.ColumnList{id, idpIssuer, idpSubject, email, name, avatarURL, passwordHash, isAdmin, locale, theme, colorMode, tipsSeen, lastProjectID, termsAcceptedAt, createdAt, updatedAt}
 	)
 	return &Users{
 		Table:           sqlite.NewTable("", tablePrefix+"users", "users", all...),
@@ -50,6 +58,10 @@ func NewUsers(tablePrefix string) *Users {
 		PasswordHash:    passwordHash,
 		IsAdmin:         isAdmin,
 		Locale:          locale,
+		Theme:           theme,
+		ColorMode:       colorMode,
+		TipsSeen:        tipsSeen,
+		LastProjectID:   lastProjectID,
 		TermsAcceptedAt: termsAcceptedAt,
 		CreatedAt:       createdAt,
 		UpdatedAt:       updatedAt,

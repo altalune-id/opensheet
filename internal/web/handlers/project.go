@@ -128,10 +128,33 @@ func (h *ProjectHandler) PostRename(w http.ResponseWriter, r *http.Request) {
 			h.ErrorPage(w, r, http.StatusConflict, "Rename not allowed", "This project is system-protected.", err)
 			return
 		}
+		if project.IsInvalidNameError(err) {
+			RenderStatus(w, r, http.StatusUnprocessableEntity, templates.ProjectSettingsLayout(h.settingsLayout(sc), templates.ProjectSettingsView{System: proj.System, Name: name, NameInvalid: true}))
+			return
+		}
 		h.ErrorPage(w, r, http.StatusBadRequest, "Rename failed", err.Error())
 		return
 	}
-	http.Redirect(w, r, ResolveReturnTo(h.Cfg.HTTP.BasePath, "/orgs/"+o.Slug+"/projects"), http.StatusSeeOther) //nolint:gosec // G710: destination sanitized via ResolveReturnTo → SanitizeReturnTo
+	http.Redirect(w, r, web.Path(h.Cfg.HTTP.BasePath, projectPath(o.Slug, proj.Slug, "/settings?saved=name")), http.StatusSeeOther)
+}
+
+//i18n:use project_settings.name_saved
+
+// GetSettings renders /orgs/{org}/projects/{project}/settings; members without projects:write see it read-only.
+func (h *ProjectHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
+	sc, ok := h.RequireProject(w, r)
+	if !ok {
+		return
+	}
+	l := h.settingsLayout(sc)
+	if sc.req.URL.Query().Get("saved") == "name" {
+		l.Flash = &web.FlashMessage{Kind: web.FlashOK, Message: l.Tr("project_settings.name_saved")}
+	}
+	Render(w, sc.req, templates.ProjectSettingsLayout(l, templates.ProjectSettingsView{System: sc.project.System}))
+}
+
+func (h *ProjectHandler) settingsLayout(sc ProjectScope) web.LayoutData {
+	return h.LayoutForProject(sc.req, "Settings", sc.org.Slug, sc.project, "project_settings")
 }
 
 func projectPath(orgSlug, projectSlug, suffix string) string {
@@ -151,5 +174,6 @@ func (h *ProjectHandler) Register(mux web.Mux) {
 	mux.HandleFunc("GET /orgs/{org}/projects", h.GetList)
 	mux.HandleFunc("GET /orgs/{org}/projects/new", h.GetNew)
 	mux.HandleFunc("POST /orgs/{org}/projects", h.PostCreate)
+	mux.HandleFunc("GET /orgs/{org}/projects/{project}/settings", h.GetSettings)
 	mux.HandleFunc("POST /orgs/{org}/projects/{project}/rename", h.PostRename)
 }

@@ -110,6 +110,7 @@ func newFixture(t *testing.T) *handlerFixture {
 		Logger:   discardStdLogger(),
 		Orgs:     orgs,
 		Projects: projects,
+		Users:    users,
 		Authz:    authz.NewResolver(roles),
 	}, secret)
 	require.NoError(t, err)

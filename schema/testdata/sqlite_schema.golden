@@ -154,6 +154,10 @@ CREATE UNIQUE INDEX opensheet_users_idp_idx
   ON opensheet_users (idp_issuer, idp_subject)
   WHERE idp_issuer IS NOT NULL
 
+index opensheet_users_last_project_idx
+CREATE INDEX opensheet_users_last_project_idx
+  ON opensheet_users (last_project_id) WHERE last_project_id IS NOT NULL
+
 index opensheet_webhook_deliveries_org_delivery_idx
 CREATE INDEX opensheet_webhook_deliveries_org_delivery_idx
   ON opensheet_webhook_deliveries (org_id, delivery_id)
@@ -448,7 +452,7 @@ CREATE TABLE opensheet_users (
   terms_accepted_at   TEXT,
   created_at          TEXT NOT NULL,
   updated_at          TEXT NOT NULL
-)
+, theme TEXT NOT NULL DEFAULT '', color_mode TEXT NOT NULL DEFAULT '', tips_seen TEXT NOT NULL DEFAULT '[]', last_project_id TEXT DEFAULT NULL REFERENCES opensheet_projects(id) ON DELETE SET NULL)
 
 table opensheet_webhook_deliveries
 CREATE TABLE opensheet_webhook_deliveries (

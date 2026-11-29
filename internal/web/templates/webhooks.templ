@@ -4,7 +4,6 @@ import (
 	"strconv"
 
 	"altalune.id/opensheet/internal/web"
-	"altalune.id/opensheet/internal/web/icons"
 )
 
 type WebhookRow struct {
@@ -26,9 +25,9 @@ type WebhooksView struct {
 
 templ webhookEphemeralBanner(d web.LayoutData) {
 	if d.Caps.EphemeralEncryptionKey {
-		<div data-ephemeral-key class="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+		<div data-ephemeral-key role="alert" class="alert alert-soft alert-warning flex-col items-start gap-1 text-sm">
 			<p class="font-semibold">{ d.Tr("webhooks.ephemeral_heading") }</p>
-			<p class="mt-1 text-xs">{ d.Tr("webhooks.ephemeral_warning") }</p>
+			<p class="text-xs">{ d.Tr("webhooks.ephemeral_warning") }</p>
 		</div>
 	}
 }
@@ -48,68 +47,62 @@ templ webhookErrorBanner(d web.LayoutData, e WebhookError) {
 
 templ webhookActiveBadge(d web.LayoutData, active bool) {
 	if active {
-		<span class="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">{ d.Tr("webhooks.active") }</span>
+		@Badge(ToneSuccess, d.Tr("webhooks.active"))
 	} else {
-		<span class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{ d.Tr("webhooks.inactive") }</span>
+		@Badge(ToneNeutral, d.Tr("webhooks.inactive"))
 	}
 }
 
 templ webhookEventBadges(d web.LayoutData, keys []string) {
 	<span class="flex flex-wrap gap-1">
 		for _, k := range keys {
-			<span class="rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">{ d.Tr(k) }</span>
+			<span class="badge badge-sm badge-outline text-base-content/70">{ d.Tr(k) }</span>
 		}
 	</span>
 }
 
 templ WebhooksPage(d web.LayoutData, v WebhooksView) {
-	<section>
-		<header class="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
-			<div>
-				<h1 class="text-2xl font-semibold text-foreground">{ d.Tr("webhooks.title") }</h1>
-				<p class="mt-1 text-sm text-muted-foreground">{ d.Tr("webhooks.subtitle") }</p>
-			</div>
-			<div class="flex items-center gap-3">
-				<span class="text-xs text-muted-foreground">{ d.Tr("webhooks.count", "Count", len(v.Items), "Limit", v.Limit) }</span>
-				if len(v.Items) < v.Limit {
-					<a
-						href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/webhooks/new")) }
-						class="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90"
-					>
-						@icons.Icon("plus", "h-4 w-4")
-						<span>{ d.Tr("webhooks.new") }</span>
-					</a>
-				}
-			</div>
-		</header>
+	<section class="flex min-w-0 flex-col gap-6">
+		@PageHeader(d, PageHeaderProps{Title: d.Tr("webhooks.title"), Subtitle: d.Tr("webhooks.subtitle"), Actions: webhooksActions(d, v)})
 		@webhookEphemeralBanner(d)
-		<ul class="mt-6 divide-y divide-border/50 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+		<ul class="list min-w-0 rounded-box border border-base-300 bg-base-100">
 			if len(v.Items) == 0 {
-				<li class="px-4 py-8 text-center text-sm text-muted-foreground">{ d.Tr("webhooks.empty") }</li>
+				<li class="px-4 py-8 text-center text-sm text-base-content/70">{ d.Tr("webhooks.empty") }</li>
 			}
 			for _, e := range v.Items {
-				<li class="flex flex-wrap items-center gap-3 px-4 py-3">
-					<div class="min-w-0 flex-1">
+				<li class="list-row min-w-0 items-center gap-3 px-4 py-3">
+					<div class="list-col-grow min-w-0">
 						<a
 							href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/webhooks/"+e.ID)) }
-							class="block truncate font-mono text-sm font-medium text-foreground hover:underline"
+							class="link link-hover block truncate font-mono text-sm font-medium"
+							dir="ltr"
+							title={ e.URL }
 						>{ e.URL }</a>
 						if e.Description != "" {
-							<p class="mt-0.5 truncate text-xs text-muted-foreground">{ e.Description }</p>
+							<p class="mt-0.5 truncate text-xs text-base-content/70">{ e.Description }</p>
 						}
 						<p class="mt-1.5">
 							@webhookEventBadges(d, e.EventLabelKeys)
 						</p>
 					</div>
-					if e.Rotating {
-						<span class="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:text-amber-200">{ d.Tr("webhooks.rotating") }</span>
-					}
-					@webhookActiveBadge(d, e.Active)
+					<span class="flex shrink-0 flex-wrap items-center gap-1.5">
+						if e.Rotating {
+							@Badge(ToneWarning, d.Tr("webhooks.rotating"))
+						}
+						@webhookActiveBadge(d, e.Active)
+					</span>
 				</li>
 			}
 		</ul>
 		@WebhookGuide(d, v.Guide)
 	</section>
+}
+
+templ webhooksActions(d web.LayoutData, v WebhooksView) {
+	<span class="text-xs text-base-content/70">{ d.Tr("webhooks.count", "Count", len(v.Items), "Limit", v.Limit) }</span>
+	if len(v.Items) < v.Limit {
+		@AppButton(ButtonProps{Label: d.Tr("webhooks.new"), Icon: "plus", Href: d.ProjectPath(v.ProjectSlug, "/webhooks/new")})
+	}
 }
 
 templ WebhooksLayout(d web.LayoutData, v WebhooksView) {

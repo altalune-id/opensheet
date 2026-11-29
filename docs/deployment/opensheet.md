@@ -14,6 +14,16 @@ Every signed cookie and state now uses its own key derived from `http.stateSecre
 issued before the upgrade stop verifying: everyone signs in again once, and a Google connect needs
 a session started after the upgrade.
 
+## Project grants and rolling deploys
+
+A member, an invite or a key can be limited to chosen projects (`memberships.all_projects`,
+`membership_projects`, `invites.all_projects`, `invite_projects`). A binary older than these
+columns ignores them, so it lets every restricted member, key and token reach every project.
+
+1. Deploy the release to every instance before anyone restricts a member or an invite.
+2. A binary rollback without the migration Down lifts every restriction until the newer binary runs
+   again. The Down makes every restricted member and invite unrestricted.
+
 ## Session sweep without the scheduler
 
 NOTE: a Postgres deployment running with `scheduler.enabled=false` never runs `session-sweep`, so

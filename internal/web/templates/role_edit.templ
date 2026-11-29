@@ -48,51 +48,50 @@ func (v RoleEditView) title(d web.LayoutData) string {
 
 templ RoleEditPage(d web.LayoutData, v RoleEditView) {
 	<section class="mx-auto max-w-xl">
-		<header class="border-b border-border pb-4">
-			<h1 class="text-2xl font-semibold text-foreground">{ v.title(d) }</h1>
-			<p class="mt-1 text-sm text-muted-foreground">{ d.Tr("role_edit.subtitle") }</p>
-		</header>
+		@PageHeader(d, PageHeaderProps{Title: v.title(d), Subtitle: d.Tr("role_edit.subtitle")})
 		if v.Error != "" {
-			@ErrorBanner(d, v.Error, v.ErrorCode)
+			<div class="mb-4">
+				@ErrorBanner(d, v.Error, v.ErrorCode)
+			</div>
 		}
 		if v.Stale {
-			<p class="mt-3 text-sm">
-				<a href={ templ.SafeURL(v.page(d)) } class="font-medium text-primary underline underline-offset-2">{ d.Tr("role_edit.reload") }</a>
+			<p class="mb-4 text-sm">
+				<a href={ templ.SafeURL(v.page(d)) } class="link link-primary font-medium">{ d.Tr("role_edit.reload") }</a>
 			</p>
 		}
-		<form method="post" action={ templ.SafeURL(v.action(d)) } class="mt-6 space-y-5 rounded-lg border border-border bg-card p-5 shadow-sm" novalidate>
-			<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true"></button>
-			if v.ID != "" {
-				<input type="hidden" name="version" value={ strconv.FormatInt(v.Version, 10) }/>
-			}
-			<div>
-				<label class="block text-sm font-medium text-foreground/90" for="role-name">{ d.Tr("role_edit.name") }</label>
-				<input id="role-name" name="name" type="text" dir="auto" required maxlength="40" autofocus?={ v.ID == "" } value={ v.Name } class="mt-1.5 block w-full rounded-md border border-border bg-card px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1"/>
-			</div>
-			<div>
-				<label class="block text-sm font-medium text-foreground/90" for="role-description">{ d.Tr("role_edit.description") }</label>
-				<input id="role-description" name="description" type="text" dir="auto" value={ v.Description } class="mt-1.5 block w-full rounded-md border border-border bg-card px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1"/>
-			</div>
-			<fieldset>
-				<legend class="text-sm font-medium text-foreground/90">{ d.Tr("role_edit.permissions") }</legend>
-				<p class="mt-1.5 flex flex-wrap items-center gap-1 text-sm text-muted-foreground">
-					<span class="me-1">{ d.Tr("role_edit.copy_from") }</span>
-					for _, b := range []string{"owner", "admin", "member"} {
-						<button type="submit" formmethod="get" formaction={ templ.SafeURL(v.page(d)) } formnovalidate name="from" value={ b } class="rounded-md px-2 py-0.5 text-xs font-medium text-foreground hover:bg-muted">{ memberRoleLabel(d, b) }</button>
-					}
-				</p>
-				<div class="mt-2 grid gap-2 rounded-md border border-border p-4 sm:grid-cols-2">
-					for _, p := range v.Perms {
-						<label class="flex min-h-11 items-center gap-3 text-sm text-foreground">
-							<input type="checkbox" name="perm" value={ p.Value } checked?={ p.Checked } class="h-4 w-4 rounded border-border"/>
-							<span class="first-letter:uppercase">{ p.Label }</span>
-						</label>
-					}
+		<form method="post" action={ templ.SafeURL(v.action(d)) } class="card border border-base-300 bg-base-100" novalidate>
+			<div class="card-body gap-4 p-4 sm:p-6">
+				<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true"></button>
+				if v.ID != "" {
+					<input type="hidden" name="version" value={ strconv.FormatInt(v.Version, 10) }/>
+				}
+				@FormField(d, FieldProps{ID: "role-name", Label: d.Tr("role_edit.name"), Required: true}) {
+					<input name="name" type="text" dir="auto" maxlength="40" autofocus?={ v.ID == "" } value={ v.Name } class={ InputClass() } { InputAttrs(FieldProps{ID: "role-name", Required: true})... }/>
+				}
+				@FormField(d, FieldProps{ID: "role-description", Label: d.Tr("role_edit.description")}) {
+					<input name="description" type="text" dir="auto" value={ v.Description } class={ InputClass() } { InputAttrs(FieldProps{ID: "role-description"})... }/>
+				}
+				<fieldset class="fieldset min-w-0 py-0">
+					<legend class="fieldset-legend mb-1 pt-0 text-sm">{ d.Tr("role_edit.permissions") }</legend>
+					<p class="flex flex-wrap items-center gap-1 text-sm text-base-content/70">
+						<span class="me-1">{ d.Tr("role_edit.copy_from") }</span>
+						for _, b := range []string{"owner", "admin", "member"} {
+							<button type="submit" formmethod="get" formaction={ templ.SafeURL(v.page(d)) } formnovalidate name="from" value={ b } class="btn btn-ghost btn-sm shrink-0 whitespace-nowrap">{ memberRoleLabel(d, b) }</button>
+						}
+					</p>
+					<div class="mt-2 grid gap-x-4 rounded-box border border-base-300 p-3 sm:grid-cols-2">
+						for _, p := range v.Perms {
+							<label class="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+								<input type="checkbox" name="perm" value={ p.Value } checked?={ p.Checked } class="checkbox checkbox-sm"/>
+								<span class="inline-block first-letter:uppercase">{ p.Label }</span>
+							</label>
+						}
+					</div>
+				</fieldset>
+				<div class="card-actions items-center gap-2 pt-2">
+					@AppButton(ButtonProps{Type: "submit", Label: d.Tr("role_edit.save")})
+					@AppButton(ButtonProps{Kind: ButtonGhost, Label: d.Tr("role_edit.cancel"), Href: d.Href("/orgs/" + v.OrgSlug + "/roles")})
 				</div>
-			</fieldset>
-			<div class="flex items-center gap-3 pt-2">
-				<button type="submit" class="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">{ d.Tr("role_edit.save") }</button>
-				<a href={ templ.SafeURL(d.Href("/orgs/" + v.OrgSlug + "/roles")) } class="rounded-md px-4 py-2 text-sm font-medium text-foreground hover:bg-muted">{ d.Tr("role_edit.cancel") }</a>
 			</div>
 		</form>
 	</section>

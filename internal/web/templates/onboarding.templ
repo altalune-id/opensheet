@@ -11,34 +11,28 @@ type OnboardingView struct {
 }
 
 templ OnboardingPage(d web.LayoutData, v OnboardingView) {
-	<section class="mx-auto max-w-md">
-		<h1 class="text-2xl font-semibold">{ d.Tr("onboarding.title") }</h1>
-		<p class="mt-2 text-muted-foreground">{ d.Tr("onboarding.subtitle_prefix") } { v.Email }{ d.Tr("onboarding.subtitle_suffix") }</p>
+	<section class="mx-auto flex w-full max-w-md min-w-0 flex-col gap-6">
+		<div>
+			<h1 class="text-2xl font-semibold text-balance">{ d.Tr("onboarding.title") }</h1>
+			<p class="mt-2 text-sm text-pretty break-words text-base-content/70">{ d.Tr("onboarding.subtitle_prefix") } { v.Email }{ d.Tr("onboarding.subtitle_suffix") }</p>
+		</div>
 		if v.Error != "" {
 			@ErrorBanner(d, v.Error, v.ErrorCode)
 		}
-		<form method="post" action={ templ.SafeURL(d.Href("/onboarding")) } class="mt-6 space-y-4">
-			if v.ReturnTo != "" {
-				<input type="hidden" name="return_to" value={ v.ReturnTo }/>
-			}
-			<div>
-				<label for="display_name" class="block text-sm font-medium">{ d.Tr("onboarding.display_name") }</label>
-				<input
-					id="display_name"
-					name="display_name"
-					type="text"
-					required
-					value={ v.DisplayName }
-					class="mt-1.5 block w-full rounded-md border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1"
-				/>
+		<form method="post" action={ templ.SafeURL(d.Href("/onboarding")) } class="card border border-base-300 bg-base-100">
+			<div class="card-body gap-4 p-4 sm:p-6">
+				if v.ReturnTo != "" {
+					<input type="hidden" name="return_to" value={ v.ReturnTo }/>
+				}
+				@FormField(d, FieldProps{ID: "display_name", Label: d.Tr("onboarding.display_name"), Required: true}) {
+					<input name="display_name" type="text" value={ v.DisplayName } class={ InputClass() } { InputAttrs(FieldProps{ID: "display_name", Required: true})... }/>
+				}
+				<label class="flex cursor-pointer items-start gap-2 text-sm">
+					<input type="checkbox" name="accept_terms" value="1" required class="checkbox checkbox-sm mt-0.5 shrink-0"/>
+					<span>{ d.Tr("onboarding.accept") }</span>
+				</label>
+				<button type="submit" class="btn btn-primary w-full lg:btn-sm">{ d.Tr("onboarding.submit") }</button>
 			</div>
-			<label class="flex items-start gap-2 text-sm">
-				<input type="checkbox" name="accept_terms" value="1" required class="mt-1"/>
-				<span>{ d.Tr("onboarding.accept") }</span>
-			</label>
-			<button type="submit" class="w-full rounded bg-primary px-4 py-2 text-primary-foreground hover:bg-primary/90">
-				{ d.Tr("onboarding.submit") }
-			</button>
 		</form>
 	</section>
 }

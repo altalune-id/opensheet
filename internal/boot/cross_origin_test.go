@@ -98,3 +98,18 @@ func TestCrossOriginGuard_LeavesBearerSurfacesAlone(t *testing.T) {
 		})
 	}
 }
+
+// SECURITY: a sibling site must not flip a stored theme or mark tips seen.
+func TestConsole_RefusesCrossOriginPreferencePosts(t *testing.T) {
+	srv, err := boot.BootServer(context.Background(), newSmokeCfg(t), boot.WithLogger(slog.New(slog.DiscardHandler)))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = srv.Close() })
+
+	for _, path := range []string{"/theme", "/tips/probe/seen"} {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader("mode=dark&redirect=/"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		srv.Web.ServeHTTP(rec, crossSite(req))
+		require.Equal(t, http.StatusForbidden, rec.Code, path)
+	}
+}

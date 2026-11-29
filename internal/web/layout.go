@@ -1,8 +1,12 @@
 package web
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io/fs"
 	"net/http"
 	"strings"
+	"sync"
 
 	"altalune.id/opensheet/internal/i18n"
 	"altalune.id/opensheet/internal/platform/capabilities"
@@ -16,6 +20,9 @@ func IsHTMXRequest(r *http.Request) bool { return r.Header.Get("HX-Request") == 
 
 // HeaderPushURL is the htmx response header that pushes a URL onto the browser history after the swap.
 const HeaderPushURL = "HX-Push-Url"
+
+// HeaderRedirect is the htmx response header that makes the browser load a URL as a full page.
+const HeaderRedirect = "HX-Redirect"
 
 // HeaderRetarget is the htmx response header that replaces the requesting element's swap target.
 const HeaderRetarget = "HX-Retarget"
@@ -43,14 +50,16 @@ type ActiveNav struct {
 	OrgKey      string
 	ProjectKey  string
 	SettingsKey string
+	Parent      string
 }
 
 // ActiveOrg is what the org switcher pill and menu heading show.
 type ActiveOrg struct {
-	ID   string
-	Slug string
-	Name string
-	Role string
+	ID     string
+	Slug   string
+	Name   string
+	Role   string
+	System bool
 }
 
 // ActiveProject is what the project switcher pill and sidebar heading show.
@@ -62,26 +71,34 @@ type ActiveProject struct {
 
 // LayoutData is the shape every page-level templ component receives.
 type LayoutData struct {
-	Title         string
-	BasePath      string
-	BaseURL       string
-	Version       string
-	Caps          capabilities.Capabilities
-	Principal     *session.Principal
-	Flash         *FlashMessage
-	Content       templ.Component
+	Title     string
+	BasePath  string
+	BaseURL   string
+	Version   string
+	BrandName string
+	Caps      capabilities.Capabilities
+	Principal *session.Principal
+	Flash     *FlashMessage
+	Content   templ.Component
+	// Dialogs renders in the body-level dialog host, outside every swap target.
+	Dialogs       templ.Component
 	ActiveOrg     *ActiveOrg
 	OtherOrgs     []ActiveOrg
 	ActiveProject *ActiveProject
 	OtherProjects []ActiveProject
 	ActiveNav     ActiveNav
+	Crumbs        []Crumb
 	Locale        i18n.Locale
 	Dir           string
 	Translator    *i18n.Translator
 	CurrentPath   string
 	SupportedLocs []i18n.Locale
-	Themes        []Theme
-	ColorModes    []ColorMode
+	// Theme is the resolved choice the picker shows checked.
+	Theme ThemePref
+	// ThemeAttr is the data-theme rendered on <html>; empty for System.
+	ThemeAttr string
+	// CanManageMembers shows the Invites and Roles entries; set from the bound principal's members:write.
+	CanManageMembers bool
 	// RequestID is echoed on every user-visible error so a report can be matched to a log line.
 	RequestID string
 	// SECURITY: every <script> the layout renders must carry this, or the browser refuses to run it.
@@ -134,14 +151,82 @@ func (d LayoutData) LocaleOptions() []LocaleOption {
 	return out
 }
 
-// FlashMessage is the small "we saved that / that failed" banner rendered above content.
+// FlashKind is the tone of a flash or toast.
+type FlashKind string
+
+const (
+	FlashOK   FlashKind = "ok"
+	FlashWarn FlashKind = "warn"
+	FlashErr  FlashKind = "err"
+	FlashInfo FlashKind = "info"
+)
+
+// FlashMessage is the translated notice the layout renders as a toast.
 type FlashMessage struct {
-	Kind    string
+	Kind    FlashKind
 	Message string
 }
 
-// Static returns a basePath-aware URL for a vendored asset (e.g. static/htmx.min.js).
-func (d LayoutData) Static(sub string) string { return Path(d.BasePath, "static/"+sub) }
+// Crumb is one breadcrumb segment; an empty Href renders as the current page.
+type Crumb struct {
+	Label string
+	Href  string
+}
+
+// Static returns a basePath-aware, cache-busted URL for a vendored asset (e.g. static/htmx.min.js).
+func (d LayoutData) Static(sub string) string {
+	return Path(d.BasePath, "static/"+sub) + "?v=" + staticFingerprint()
+}
+
+// NOTE: hashes the embedded assets, not the build version, so an edited asset busts the immutable static cache.
+var staticFingerprint = sync.OnceValue(func() string { return computeStaticFingerprint(StaticFS()) }) //nolint:gochecknoglobals // memoized once, not runtime state.
+
+func computeStaticFingerprint(fsys fs.FS) string {
+	sum := sha256.New()
+	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, rErr := fs.ReadFile(fsys, path)
+		if rErr != nil {
+			return rErr
+		}
+		_, _ = sum.Write([]byte(path))
+		_, _ = sum.Write(b)
+		return nil
+	})
+	if err != nil {
+		return "dev"
+	}
+	return hex.EncodeToString(sum.Sum(nil))[:12]
+}
+
+// DocumentTitle composes the <title> as page, then org or project, then brand.
+func (d LayoutData) DocumentTitle() string {
+	parts := make([]string, 0, 3)
+	if d.Title != "" {
+		parts = append(parts, d.Title)
+	}
+	switch d.ActiveNav.Scope {
+	case NavScopeProject:
+		if d.ActiveProject != nil {
+			parts = append(parts, d.ActiveProject.Name)
+		}
+	case NavScopeOrg:
+		if d.ActiveOrg != nil {
+			parts = append(parts, d.ActiveOrg.Name)
+		}
+	}
+	if d.BrandName != "" {
+		parts = append(parts, d.BrandName)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// ProjectMenuActive reports whether key is the selected project nav item, directly or as the parent of a nested page.
+func (d LayoutData) ProjectMenuActive(key string) bool {
+	return d.ActiveNav.ProjectKey == key || d.ActiveNav.Parent == key
+}
 
 // Href joins BasePath with a subpath.
 func (d LayoutData) Href(sub string) string { return Path(d.BasePath, sub) }
@@ -167,12 +252,18 @@ func (d LayoutData) OIDCButtonLabel(fallback string) string {
 	return fallback
 }
 
-// OIDCButtonLogoURL returns cfg.OIDC.ButtonLogoURL if set, else the vendored altalune-logo.png under BasePath.
+// OIDCButtonLogoURL returns cfg.OIDC.ButtonLogoURL if set, else the embedded brand icon under BasePath.
 func (d LayoutData) OIDCButtonLogoURL() string {
 	if s := strings.TrimSpace(d.Caps.OIDCButtonLogoURL); s != "" {
 		return s
 	}
-	return d.Static("altalune-logo.png")
+	return d.Static("favicon-32x32.png")
+}
+
+// WithDialogs returns a copy of d with Dialogs set.
+func WithDialogs(d LayoutData, c templ.Component) LayoutData {
+	d.Dialogs = c
+	return d
 }
 
 // WithContent returns a copy of d with Content set.

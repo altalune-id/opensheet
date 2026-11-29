@@ -37,10 +37,10 @@ func TestOverview_LinksToPosts(t *testing.T) {
 	body := rec.Body.String()
 	assert.Contains(t, body, `href="`+todoBase+`/posts"`, "quick actions must link to posts")
 	assert.Contains(t, body, "overview.open_posts", "the posts action needs its own translated label")
-	assert.Equal(t, 1, strings.Count(body, "bg-primary px-4 py-2"), "at most one primary quick action")
+	assert.Equal(t, 1, strings.Count(body, `class="btn shrink-0 whitespace-nowrap lg:btn-sm btn-primary"`), "at most one primary quick action")
 }
 
-var noncedCopyScript = regexp.MustCompile(`<script nonce="[^"]*">[^<]*navigator\.clipboard`)
+var noncedCopyScript = regexp.MustCompile(`<script src="[^"]*/static/copy\.js[^"]*" nonce="[^"]*"`)
 
 func TestOverview_CopyScriptCarriesNonce(t *testing.T) {
 	x := newTodoFixture(t)
