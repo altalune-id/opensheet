@@ -11,6 +11,8 @@ type ErrorView struct {
 	Message   string
 	RequestID string
 	Code      string
+	BackLabel string
+	BackHref  string
 }
 
 templ ErrorPage(d web.LayoutData, v ErrorView) {
@@ -26,7 +28,10 @@ templ ErrorPage(d web.LayoutData, v ErrorView) {
 		if v.Message != "" {
 			<p class="mt-2 text-base-content/70">{ v.Message }</p>
 		}
-		<div class="mt-6 flex justify-center">
+		<div class="mt-6 flex flex-wrap justify-center gap-2">
+			if v.BackHref != "" {
+				@AppButton(ButtonProps{Label: v.BackLabel, Href: v.BackHref})
+			}
 			@AppButton(ButtonProps{Kind: ButtonSecondary, Label: d.Tr("error.return_home"), Href: d.Href("/")})
 		</div>
 		if v.Code != "" || v.RequestID != "" {

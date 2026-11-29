@@ -16,6 +16,7 @@ import (
 type APIKeyResource struct {
 	ID   uuid.UUID
 	Name string
+	Slug string
 }
 
 // APIKeyResources lists the resources of p that a project key can be pinned to.

@@ -80,6 +80,7 @@ func probeRoutes() []probeRoute {
 		{http.MethodGet, "/credentials/google/callback", nil},
 		{http.MethodGet, "/credentials/google/picker", nil},
 		{http.MethodGet, pbase + "/apikeys", nil},
+		{http.MethodGet, pbase + "/developers", nil},
 		{http.MethodGet, "/signup/complete", nil},
 		{http.MethodGet, "/onboard", nil},
 		{http.MethodGet, "/onboard/oidc", nil},

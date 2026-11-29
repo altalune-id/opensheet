@@ -18,7 +18,7 @@ import (
 )
 
 func consoleProjectPages() []string {
-	return []string{"/overview", "/credentials", "/spreadsheets", "/sheets", "/apikeys"}
+	return []string{"/overview", "/credentials", "/spreadsheets", "/sheets", "/developers", "/apikeys"}
 }
 
 func TestConsole_EveryProjectNavTargetIsMounted(t *testing.T) {

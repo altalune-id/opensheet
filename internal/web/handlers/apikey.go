@@ -47,6 +47,7 @@ func (h *APIKeyHandler) GetKeys(w http.ResponseWriter, r *http.Request) {
 		h.listFailed(w, sc.req, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	Render(w, sc.req, templates.APIKeysLayout(
 		h.LayoutForProject(sc.req, "API keys", sc.org.Slug, sc.project, "apikeys"),
 		v,
@@ -88,6 +89,7 @@ func (h *APIKeyHandler) GetOrgKeys(w http.ResponseWriter, r *http.Request) {
 		h.listFailed(w, sc.req, err)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
 	Render(w, sc.req, templates.APIKeysLayout(h.LayoutForOrg(sc.req, "API keys", sc.org.Slug, "apikeys"), v))
 }
 
@@ -161,9 +163,14 @@ func (h *APIKeyHandler) mintInto(w http.ResponseWriter, r *http.Request, write l
 		write(nil, templates.APIKeyErrorInvalidExpiry, "")
 		return
 	}
+	scopes, ok := formScopes(r)
+	if !ok {
+		write(nil, templates.APIKeyErrorScope, "")
+		return
+	}
 	in := mintInput{
 		name:        strings.TrimSpace(r.PostForm.Get("name")),
-		scopes:      selectedScopes(r.PostForm["scopes"]),
+		scopes:      scopes,
 		grant:       formGrant(r),
 		resourceIDs: r.PostForm["resource_ids"],
 		expiresAt:   expiresAt,
@@ -174,7 +181,8 @@ func (h *APIKeyHandler) mintInto(w http.ResponseWriter, r *http.Request, write l
 		write(nil, apiKeyErrorKind(err), ErrorRef(err))
 		return
 	}
-	write(&templates.APIKeyMinted{Name: k.Name, Plaintext: plaintext}, "", "")
+	w.Header().Set("Cache-Control", "no-store")
+	write(&templates.APIKeyMinted{ID: k.ID.String(), Name: k.Name, Plaintext: plaintext}, "", "")
 }
 
 func (h *APIKeyHandler) changeInto(w http.ResponseWriter, r *http.Request, write listWriter, change keyChange) {
@@ -217,8 +225,12 @@ func (h *APIKeyHandler) projectView(sc ProjectScope, minted *templates.APIKeyMin
 	}
 	v := baseView(h.ProjectURL(sc, "/apikeys"), minted, errKind, code)
 	v.Scopes = projectScopes(v.Scopes)
+	v.Presets = keyPresets()
 	v.CanManage = holds(sc.req, authz.APIKeysWrite)
 	v.Resources = resourceView(resources)
+	if minted != nil {
+		h.mintedNextStep(sc, minted, items, resources)
+	}
 	for _, k := range items {
 		row := apiKeyRow(k, v.Base, nil)
 		if h.Resources != nil {

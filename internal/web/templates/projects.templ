@@ -51,7 +51,7 @@ templ ProjectsPage(d web.LayoutData, v ProjectsView) {
 								<span class="flex min-w-0 items-center gap-2">
 									<span class="truncate text-sm font-medium" title={ p.Name }>{ p.Name }</span>
 									if p.System {
-										@Badge(ToneWarning, d.Tr("common.system"))
+										@SystemBadge(d, false)
 									}
 								</span>
 								<span class="mt-0.5 block truncate font-mono text-xs text-base-content/70" dir="ltr">{ p.Slug }</span>

@@ -1,0 +1,167 @@
+package templates
+
+import "altalune.id/opensheet/internal/web"
+
+const (
+	developersSkillURL  = "https://github.com/altalune-id/opensheet/tree/main/skills/opensheet-api"
+	developersAPIRefURL = "https://github.com/altalune-id/opensheet/blob/main/docs/surfaces/opensheet.md"
+	developersAuthLine  = "Authorization: Bearer $OPENSHEET_API_KEY"
+)
+
+func snippetTabs(d web.LayoutData, id, label string, snippets []Snippet) TabsProps {
+	tabs := make([]Tab, 0, len(snippets))
+	for _, s := range snippets {
+		tabs = append(tabs, Tab{Key: s.Lang, Label: s.Label, Panel: snippetPanel(d, label, s), Attrs: templ.Attributes{"data-snippet": s.Lang}})
+	}
+	return TabsProps{ID: id, Label: label, Tabs: tabs}
+}
+
+func snippetShown(s Snippet) string {
+	if s.Display != "" {
+		return s.Display
+	}
+	return s.Code
+}
+
+func devSheetLabel(d web.LayoutData, o DevSheetOption) string {
+	name := o.Name
+	if name == "" {
+		name = o.Slug
+	}
+	if o.Public {
+		return d.Tr("developers.sheet_public_option", "Name", name)
+	}
+	return name
+}
+
+templ newTabHint(d web.LayoutData) {
+	<span class="sr-only">{ d.Tr("common.opens_new_tab") }</span>
+}
+
+templ snippetPanel(d web.LayoutData, label string, s Snippet) {
+	<div class="flex min-w-0 flex-col gap-2">
+		<div class="flex flex-wrap justify-end">
+			@CopyButton(d, s.Code, d.Tr("common.copy")+": "+s.Label)
+		</div>
+		@CodeBlock(label+" ("+s.Label+")", snippetShown(s), "")
+	</div>
+}
+
+templ DevelopersLayout(d web.LayoutData, v DevelopersView) {
+	@Layout(web.WithContent(d, DevelopersPage(d, v)))
+}
+
+templ DevelopersPage(d web.LayoutData, v DevelopersView) {
+	<section class="min-w-0">
+		@PageHeader(d, PageHeaderProps{Title: d.Tr("developers.title"), Subtitle: d.Tr("developers.subtitle")})
+		<div class="flex max-w-3xl min-w-0 flex-col gap-8">
+			if len(v.Sheets) == 0 {
+				<div data-empty="developers-sheet">
+					@EmptyState(d, EmptyStateProps{Icon: "table-2", Title: d.Tr("developers.no_sheet_title"), Body: d.Tr("developers.no_sheet_body"), CTA: &ButtonProps{Label: d.Tr("developers.no_sheet_cta"), Icon: "plus", Href: d.ProjectPath(v.ProjectSlug, "/sheets")}})
+				</div>
+			} else {
+				<div data-ready="developers" class="flex min-w-0 flex-col gap-6">
+					if !v.HasUsableKey {
+						<div data-empty="developers">
+							if v.CanCreateKeys {
+								@EmptyState(d, EmptyStateProps{Icon: "key", Title: d.Tr("developers.empty_title"), Body: d.Tr("developers.empty_body"), CTA: &ButtonProps{Label: d.Tr("developers.empty_cta"), Icon: "plus", Href: d.ProjectPath(v.ProjectSlug, "/apikeys"), Attrs: templ.Attributes{"data-create-key": true}}})
+							} else {
+								@EmptyState(d, EmptyStateProps{Icon: "key", Title: d.Tr("developers.empty_title"), Body: d.Tr("developers.key_note_member")})
+							}
+						</div>
+					}
+					@developersSheetPicker(d, v)
+					@DevelopersSnippets(d, v)
+				</div>
+			}
+			@developersMCP(d, v)
+			<p class="flex flex-col gap-1 text-sm">
+				<a class="link" href={ templ.SafeURL(developersSkillURL) } target="_blank" rel="noopener">{ d.Tr("developers.skill_link") }@newTabHint(d)</a>
+				<span class="text-base-content/70">{ d.Tr("developers.skill_body") }</span>
+			</p>
+			<p class="text-sm">
+				<a class="link" href={ templ.SafeURL(developersAPIRefURL) } target="_blank" rel="noopener">{ d.Tr("developers.api_ref") }@newTabHint(d)</a>
+			</p>
+		</div>
+	</section>
+}
+
+templ developersSheetPicker(d web.LayoutData, v DevelopersView) {
+	{{ field := FieldProps{ID: "dv-sheet", Label: d.Tr("developers.sheet_label")} }}
+	<form method="get" action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/developers")) } class="w-full sm:w-64">
+		@FormField(d, field) {
+			<select
+				name="sheet"
+				hx-get={ d.ProjectPath(v.ProjectSlug, "/developers") }
+				hx-trigger="change"
+				hx-target="#dv-snippets"
+				hx-swap="outerHTML"
+				hx-push-url="true"
+				hx-nonce={ d.Nonce }
+				class="select w-full lg:select-sm"
+				{ InputAttrs(field)... }
+			>
+				for _, o := range v.Sheets {
+					<option value={ o.Slug } selected?={ o.Selected } dir="auto">{ devSheetLabel(d, o) }</option>
+				}
+			</select>
+		}
+		<noscript>
+			<button type="submit" class={ ButtonClass(ButtonSecondary) + " mt-2" }>{ d.Tr("developers.show_examples") }</button>
+		</noscript>
+	</form>
+}
+
+// DevelopersSnippets is the swap target that holds the code samples for the selected sheet.
+templ DevelopersSnippets(d web.LayoutData, v DevelopersView) {
+	<div id="dv-snippets" class="flex min-w-0 flex-col gap-6">
+		<dl class="grid min-w-0 gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_minmax(0,1fr)]">
+			<dt class="text-base-content/70">{ d.Tr("developers.base_url") }</dt>
+			<dd class="min-w-0"><code dir="ltr" class="font-mono break-all">{ v.URL }</code></dd>
+			if !v.Public {
+				<dt class="text-base-content/70">{ d.Tr("developers.auth_header") }</dt>
+				<dd class="min-w-0">
+					<code dir="ltr" class="font-mono break-all">{ developersAuthLine }</code>
+					<span class="mt-1 block text-xs text-base-content/70">{ d.Tr("developers.auth_hint") }</span>
+				</dd>
+			}
+		</dl>
+		if v.Public {
+			<p class="text-sm text-base-content/70">{ d.Tr("developers.public_note") }</p>
+		} else if v.HasUsableKey && v.CanCreateKeys {
+			<p class="text-sm text-base-content/70">{ d.Tr("developers.key_note") }</p>
+		} else if v.HasUsableKey {
+			<p class="text-sm text-base-content/70">{ d.Tr("developers.key_note_member_has_key") }</p>
+		}
+		@developersSection(d, "read", d.Tr("developers.read_heading"), v.Read)
+		@developersSection(d, "query", d.Tr("developers.query_heading"), v.Query)
+		if len(v.Write) > 0 {
+			<p class="text-sm text-base-content/70">{ d.Tr("developers.write_hint") }</p>
+			@developersSection(d, "write", d.Tr("developers.write_heading"), v.Write)
+		} else {
+			<p data-write-off class="text-sm text-base-content/70">{ d.Tr("developers.write_off", "Sheet", v.SelectedName) }</p>
+		}
+	</div>
+}
+
+templ developersSection(d web.LayoutData, key, heading string, snippets []Snippet) {
+	if len(snippets) > 0 {
+		<section data-snippets={ key } aria-labelledby={ "dv-" + key + "-h" } class="flex min-w-0 flex-col gap-3">
+			<h2 id={ "dv-" + key + "-h" } class="text-lg font-semibold">{ heading }</h2>
+			@Tabs(d, snippetTabs(d, "dv-"+key, heading, snippets))
+		</section>
+	}
+}
+
+templ developersMCP(d web.LayoutData, v DevelopersView) {
+	if v.MCPURL != "" {
+		<section aria-labelledby="dv-mcp-h" class="flex min-w-0 flex-col gap-2">
+			<h2 id="dv-mcp-h" class="text-lg font-semibold">{ d.Tr("developers.mcp_heading") }</h2>
+			<p class="text-sm text-base-content/70">{ d.Tr("developers.mcp_body") }</p>
+			<div class="flex min-w-0 flex-wrap items-center gap-2">
+				<code dir="ltr" class="min-w-0 rounded-field bg-base-200 px-2 py-1 font-mono text-sm break-all">{ v.MCPURL }</code>
+				@CopyButton(d, v.MCPURL, d.Tr("common.copy"))
+			</div>
+		</section>
+	}
+}

@@ -16,7 +16,7 @@ func SheetResources(sheets *sheet.Service) APIKeyResources {
 		}
 		out := make([]APIKeyResource, 0, len(items))
 		for _, sh := range items {
-			out = append(out, APIKeyResource{ID: sh.ID, Name: sh.Slug})
+			out = append(out, APIKeyResource{ID: sh.ID, Name: sheetName(sh), Slug: sh.Slug})
 		}
 		return out, nil
 	}

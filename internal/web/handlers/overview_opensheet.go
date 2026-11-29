@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 
+	"altalune.id/opensheet/internal/apikey"
 	"altalune.id/opensheet/internal/credential"
 	"altalune.id/opensheet/internal/project"
 	"altalune.id/opensheet/internal/sheet"
@@ -17,12 +18,13 @@ type OpensheetOverviewHandler struct {
 	Credentials  *credential.Service
 	Spreadsheets *spreadsheet.Service
 	Sheets       *sheet.Service
+	APIKeys      *apikey.Service
 }
 
 // NewOpensheetOverviewHandler wires the handler.
-func NewOpensheetOverviewHandler(d Deps, projects *project.Service, credentials *credential.Service, spreadsheets *spreadsheet.Service, sheets *sheet.Service) *OpensheetOverviewHandler {
+func NewOpensheetOverviewHandler(d Deps, projects *project.Service, credentials *credential.Service, spreadsheets *spreadsheet.Service, sheets *sheet.Service, keys *apikey.Service) *OpensheetOverviewHandler {
 	d.Projects = projects
-	return &OpensheetOverviewHandler{Deps: d, Credentials: credentials, Spreadsheets: spreadsheets, Sheets: sheets}
+	return &OpensheetOverviewHandler{Deps: d, Credentials: credentials, Spreadsheets: spreadsheets, Sheets: sheets, APIKeys: keys}
 }
 
 // GetOverview renders the project overview page.
@@ -48,6 +50,16 @@ func (h *OpensheetOverviewHandler) GetOverview(w http.ResponseWriter, r *http.Re
 		h.overviewFailed(w, sc, "sheets", err)
 		return
 	}
+	usable, err := hasUsableKey(ctx, h.APIKeys, sc.project.ID)
+	if err != nil {
+		h.overviewFailed(w, sc, "API keys", err)
+		return
+	}
+	keyless, keylessSheet := "", ""
+	if pub := firstPublic(sheets); pub != nil {
+		keylessSheet = sheetName(pub)
+		keyless = curlFor(snippetInput{URL: h.sheetURL(sc.org.Slug, sc.project.Slug, pub.Slug), Method: http.MethodGet, Public: true})
+	}
 	Render(w, sc.req, templates.ProjectOverviewLayout(
 		h.LayoutForProject(sc.req, "Overview", sc.org.Slug, sc.project, "overview"),
 		templates.ProjectOverviewView{
@@ -58,6 +70,9 @@ func (h *OpensheetOverviewHandler) GetOverview(w http.ResponseWriter, r *http.Re
 			Credentials:  len(creds),
 			Spreadsheets: len(sprds),
 			Sheets:       len(sheets),
+			HasUsableKey: usable,
+			KeylessCurl:  keyless,
+			KeylessSheet: keylessSheet,
 		},
 	))
 }

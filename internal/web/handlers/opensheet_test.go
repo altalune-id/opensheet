@@ -27,6 +27,7 @@ import (
 
 	"altalune.id/opensheet/gworkspace"
 	"altalune.id/opensheet/gworkspace/gsheet"
+	"altalune.id/opensheet/internal/apikey"
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/credential"
 	"altalune.id/opensheet/internal/org"
@@ -101,6 +102,8 @@ type sheetsFixture struct {
 	Read       *sheet.ReadWorkflow
 	Fix        *sheet.FixWorkflow
 	Connect    *credential.ConnectWorkflow
+	KeyStore   *fakes.APIKey
+	Keys       *apikey.Service
 	Google     *fakeSheetsAPI
 	Org        *org.Org
 	Project    *project.Project
@@ -174,6 +177,9 @@ func newSheetsFixture(t *testing.T, tweak ...func(*capabilities.Capabilities)) *
 	connect := credential.NewConnectWorkflow(credStore, sl, connector,
 		base.Deps.Key(web.PurposeGoogleConnect), nil, discardLogger(), passthroughUnexpected())
 
+	keyStore := fakes.NewAPIKey()
+	keys := apikey.NewService(keyStore, apikey.Scheme{}, base.Orgs, projectCatalog{svc: base.Projects}, discardLogger(), passthroughUnexpected())
+
 	base.Deps.Caps = caps
 	uid := uuid.New()
 	o := base.seedOrg(t, "acme", uid)
@@ -195,6 +201,8 @@ func newSheetsFixture(t *testing.T, tweak ...func(*capabilities.Capabilities)) *
 		Read:           read,
 		Fix:            fix,
 		Connect:        connect,
+		KeyStore:       keyStore,
+		Keys:           keys,
 		Google:         google,
 		Org:            o,
 		Project:        proj,
@@ -242,7 +250,7 @@ func (f *sheetsFixture) mux(t *testing.T) *http.ServeMux {
 	mux := http.NewServeMux()
 	handlers.NewCredentialHandler(f.Deps, f.Projects, f.Creds, f.Connect).Register(mux)
 	handlers.NewSpreadsheetHandler(f.Deps, f.Projects, f.Sprds, f.Creds).Register(mux)
-	handlers.NewSheetHandler(f.Deps, f.Projects, f.Sheets, f.Sprds, f.Creds, f.Read, f.Fix).Register(mux)
+	handlers.NewSheetHandler(f.Deps, f.Projects, f.Sheets, f.Sprds, f.Creds, f.Read, f.Fix, f.Keys).Register(mux)
 	handlers.NewGoogleConnectHandler(f.Deps, f.Projects, f.Creds, f.Connect).Register(mux)
 	return mux
 }
@@ -1045,7 +1053,7 @@ func TestGoogleConnectHandler_CallbackRefusesAGrantThatDroppedDriveFile(t *testi
 
 	rec := f.do(t, http.MethodGet, "/credentials/google/callback?code=abc&scope=email&state="+url.QueryEscape(state), "")
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	assert.Contains(t, rec.Body.String(), "Google Drive")
+	assert.Contains(t, rec.Body.String(), "google.error.scope_title")
 
 	items, err := f.Creds.List(f.ctx())
 	require.NoError(t, err)
@@ -1307,7 +1315,7 @@ func TestGoogleConnectHandler_CallbackWithoutARefreshTokenIs400(t *testing.T) {
 		url.QueryEscape(strings.Join(gworkspace.Scopes(), " ")) + "&state=" + url.QueryEscape(state)
 	rec := f.do(t, http.MethodGet, target, "")
 	require.Equal(t, http.StatusBadRequest, rec.Code)
-	assert.Contains(t, rec.Body.String(), "refresh token")
+	assert.Contains(t, rec.Body.String(), "google.error.no_refresh")
 
 	items, err := f.Creds.List(f.ctx())
 	require.NoError(t, err)
@@ -1597,7 +1605,7 @@ func TestGoogleConnectHandler_CallbackRefusesAStateStartedByAnotherUser(t *testi
 
 	rec := f.callbackAs(t, f.Principal, u.Query().Get("state"))
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	assert.Contains(t, rec.Body.String(), "Connect link expired", "the handler must refuse before the workflow runs")
+	assert.Contains(t, rec.Body.String(), "google.error.state_expired_title", "the handler must refuse before the workflow runs")
 	assert.Zero(t, f.Google.tokenCalls(), "the code must never reach Google")
 	f.assertNoCredentialIn(t, f.Org.ID, f.Project.ID)
 }

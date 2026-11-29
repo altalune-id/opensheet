@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"altalune.id/opensheet/internal/sheet"
 	"altalune.id/opensheet/internal/web"
 )
 
@@ -36,3 +37,17 @@ func APIKeyErrorKindOf(err error) string { return apiKeyErrorKind(err) }
 func NewTipsHandlerWith(d Deps, tips []web.Tip) *TipsHandler {
 	return &TipsHandler{Deps: d, tips: tips}
 }
+
+// EndpointCurl returns the curl the sheet page copies for one endpoint.
+func EndpointCurl(public bool, method, url string) string { return endpointCurl(public)(method, url) }
+
+// KeyedReadCurl returns the curl the shared builder makes for a keyed GET of url with key filled in.
+func KeyedReadCurl(url, key string) string {
+	return curlFor(snippetInput{URL: url, Method: http.MethodGet, Key: key})
+}
+
+// MaskKey returns how the reveal's code blocks show key.
+func MaskKey(key string) string { return maskKey(key) }
+
+// SheetDisplayName returns the name the console shows for a sheet.
+func SheetDisplayName(sh *sheet.Sheet) string { return sheetName(sh) }

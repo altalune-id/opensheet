@@ -47,12 +47,13 @@ func opensheetConsoleHandlers(deps webhandlers.Deps, s *Services) []web.Register
 	hs := []web.Register{
 		webhandlers.NewCredentialHandler(deps, s.Projects, s.Credentials, s.Connect),
 		webhandlers.NewSpreadsheetHandler(deps, s.Projects, s.Spreadsheets, s.Credentials),
-		webhandlers.NewSheetHandler(deps, s.Projects, s.Sheets, s.Spreadsheets, s.Credentials, s.Read, s.Fix),
+		webhandlers.NewSheetHandler(deps, s.Projects, s.Sheets, s.Spreadsheets, s.Credentials, s.Read, s.Fix, s.APIKeys),
 		webhandlers.NewGoogleConnectHandler(deps, s.Projects, s.Credentials, s.Connect),
 		webhandlers.NewRoleHandler(deps, s.Roles),
+		webhandlers.NewDevelopersHandler(deps, s.Projects, s.Sheets, s.APIKeys),
 	}
 	if !mountTodo {
-		hs = append(hs, webhandlers.NewOpensheetOverviewHandler(deps, s.Projects, s.Credentials, s.Spreadsheets, s.Sheets))
+		hs = append(hs, webhandlers.NewOpensheetOverviewHandler(deps, s.Projects, s.Credentials, s.Spreadsheets, s.Sheets, s.APIKeys))
 	}
 	return hs
 }

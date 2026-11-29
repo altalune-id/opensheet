@@ -10,6 +10,20 @@ templ Badge(tone Tone, text string) {
 	<span class={ badgeClass(tone) }>{ text }</span>
 }
 
+// SystemBadge marks a protected org or project and explains why on hover; focusable is false inside a link.
+templ SystemBadge(d web.LayoutData, focusable bool) {
+	<span
+		class="tooltip"
+		if focusable {
+			tabindex="0"
+		}
+		data-tip={ d.Tr("common.system_hint") }
+	>
+		<span class={ badgeClass(ToneWarning) }>{ d.Tr("common.system") }</span>
+		<span class="sr-only">{ d.Tr("common.system_hint") }</span>
+	</span>
+}
+
 // StatusDot renders a labelled status dot.
 templ StatusDot(tone Tone, label string) {
 	<span class={ dotClass(tone) } role="img" aria-label={ label }></span>

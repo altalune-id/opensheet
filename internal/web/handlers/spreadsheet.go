@@ -148,12 +148,11 @@ func (h *SpreadsheetHandler) GetPick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if c.Kind != credential.KindGoogleOAuth {
-		h.ErrorPage(w, sc.req, http.StatusConflict, "Not a Google account",
-			"The Picker needs a connected Google account. A service-account credential cannot open it.")
+		h.googleError(w, sc.req, sc.credentialsPath(), http.StatusConflict, "google.error.not_google_account_title", "google.error.not_google_account")
 		return
 	}
 	if c.Status == credential.StatusReauthNeeded {
-		h.ErrorPage(w, sc.req, http.StatusConflict, "Reconnect needed", connectMessage(&credential.ReauthNeededError{ID: c.ID.String()}))
+		h.googleError(w, sc.req, sc.credentialsPath(), http.StatusConflict, "credentials.status_reauth", "google.error.reauth")
 		return
 	}
 	if !h.refuseNonConnector(w, sc, c) {

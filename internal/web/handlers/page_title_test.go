@@ -49,7 +49,7 @@ func TestPageTitle_EveryPageNamesItselfAndItsScopeOnce(t *testing.T) {
 
 	f := newSheetsFixture(t)
 	for suffix, page := range map[string]string{
-		"/credentials":  "Credentials",
+		"/credentials":  "nav.credentials",
 		"/spreadsheets": "Spreadsheets",
 		"/sheets":       "Sheets",
 	} {

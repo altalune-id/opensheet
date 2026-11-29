@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"altalune.id/opensheet/gworkspace"
+	"altalune.id/opensheet/internal/apikey"
 	"altalune.id/opensheet/internal/credential"
 	"altalune.id/opensheet/internal/i18n"
 	"altalune.id/opensheet/internal/project"
@@ -40,12 +41,13 @@ type SheetHandler struct {
 	Credentials  *credential.Service
 	Read         *sheet.ReadWorkflow
 	Fix          *sheet.FixWorkflow
+	APIKeys      *apikey.Service
 }
 
 // NewSheetHandler wires the handler.
-func NewSheetHandler(d Deps, projects *project.Service, sheets *sheet.Service, spreadsheets *spreadsheet.Service, credentials *credential.Service, read *sheet.ReadWorkflow, fix *sheet.FixWorkflow) *SheetHandler {
+func NewSheetHandler(d Deps, projects *project.Service, sheets *sheet.Service, spreadsheets *spreadsheet.Service, credentials *credential.Service, read *sheet.ReadWorkflow, fix *sheet.FixWorkflow, keys *apikey.Service) *SheetHandler {
 	d.Projects = projects
-	return &SheetHandler{Deps: d, Sheets: sheets, Spreadsheets: spreadsheets, Credentials: credentials, Read: read, Fix: fix}
+	return &SheetHandler{Deps: d, Sheets: sheets, Spreadsheets: spreadsheets, Credentials: credentials, Read: read, Fix: fix, APIKeys: keys}
 }
 
 // GetList renders the published sheets.
@@ -294,6 +296,7 @@ func (h *SheetHandler) requireRegisteredSpreadsheet(w http.ResponseWriter, r *ht
 
 func (h *SheetHandler) bulkPanel(sc ProjectScope, sp *spreadsheet.Spreadsheet) templates.BulkPublishView {
 	view := templates.BulkPublishView{
+		HasUsableKey:  h.bulkHasUsableKey(sc),
 		ProjectSlug:   sc.project.Slug,
 		SpreadsheetID: sp.ID.String(),
 		CacheTTL:      strconv.FormatInt(int64(sheet.DefaultCacheTTL/time.Second), 10),
@@ -496,12 +499,12 @@ func (h *SheetHandler) detail(sc ProjectScope, sh *sheet.Sheet, failure string) 
 		Public:           sh.Visibility == sheet.VisibilityPublic,
 		Writable:         sh.Writable,
 		Error:            failure,
+		Curl:             endpointCurl(sh.Visibility == sheet.VisibilityPublic),
 	}
 }
 
 func (h *SheetHandler) dataURL(sc ProjectScope, sh *sheet.Sheet) string {
-	path := web.DataPath(h.Cfg.HTTP.BasePath, sc.org.Slug, sc.project.Slug, sh.Slug)
-	return strings.TrimRight(h.Cfg.HTTP.BaseURL, "/") + path
+	return h.sheetURL(sc.org.Slug, sc.project.Slug, sh.Slug)
 }
 
 func (h *SheetHandler) renderDetail(w http.ResponseWriter, sc ProjectScope, sh *sheet.Sheet, failure string, cause error) {
@@ -683,4 +686,12 @@ func previewMessage(err error) string {
 		return "The spreadsheet behind this sheet is no longer registered."
 	}
 	return "Could not read the rows from Google."
+}
+
+func (h *SheetHandler) bulkHasUsableKey(sc ProjectScope) bool {
+	ok, err := hasUsableKey(sc.req.Context(), h.APIKeys, sc.project.ID)
+	if err != nil {
+		h.LogErr("web sheet: bulk list keys", err)
+	}
+	return ok
 }

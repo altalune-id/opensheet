@@ -193,3 +193,14 @@ templ SecretField(d web.LayoutData, id, label, value string) {
 		</div>
 	}
 }
+
+// CodeBlock renders code in a dark block with line numbers; long lines scroll inside the block.
+templ CodeBlock(label, code, class string) {
+	<div role="region" aria-label={ label } tabindex="0" dir="ltr" class={ "w-full max-w-full min-w-0 overflow-x-auto rounded-box bg-neutral py-4 text-start font-mono text-xs text-neutral-content", class }>
+		<div class="w-max min-w-full">
+			for i, line := range codeLines(code) {
+				<pre class="flex leading-relaxed"><span aria-hidden="true" class="w-10 shrink-0 select-none tabular-nums pe-4 text-end opacity-50">{ strconv.Itoa(i + 1) }</span><code class="pe-4">{ line }</code></pre>
+			}
+		</div>
+	</div>
+}

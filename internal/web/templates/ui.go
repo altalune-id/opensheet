@@ -291,9 +291,14 @@ const proseClass = "[&_h1]:mb-4 [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:mt-7
 //i18n:use login.consent_privacy
 //i18n:use welcome.accept_terms
 //i18n:use welcome.privacy_notice
+//i18n:use spreadsheets.bulk_next_apikey
 
 // NOTE: the key's {{.Link}} placeholder is split out, so each locale owns the words on both sides of the link.
 func linkAround(d web.LayoutData, key string) (before, after string) { //nolint:nonamedreturns // two strings differ only by role
 	before, after, _ = strings.Cut(d.Tr(key, "Link", "\x00"), "\x00")
 	return before, after
+}
+
+func codeLines(code string) []string {
+	return strings.Split(strings.TrimRight(code, "\n"), "\n")
 }
