@@ -214,7 +214,7 @@ func TestDeniedError_MessagesBySide(t *testing.T) {
 	ctx = bindIn(t, src, orgID, session.Principal{UserID: member, Source: session.SourceToken, Scopes: []string{authn.ScopeSheetsRead}})
 	de, ok = errors.AsType[*authz.DeniedError](authz.Can(ctx, authz.SheetsWrite))
 	require.True(t, ok)
-	assert.Equal(t, "This key or token has no scope that lets it write rows.", de.ToAppError().Message())
+	assert.Equal(t, "This key or token has no scope that lets it add and change rows.", de.ToAppError().Message())
 
 	de, ok = errors.AsType[*authz.DeniedError](authz.Can(ctx, authz.MembersWrite))
 	require.True(t, ok)

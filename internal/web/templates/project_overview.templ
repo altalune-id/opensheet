@@ -15,6 +15,9 @@ type ProjectOverviewView struct {
 	Credentials  int
 	Spreadsheets int
 	Sheets       int
+	HasUsableKey bool
+	KeylessCurl  string
+	KeylessSheet string
 }
 
 type setupStep struct {
@@ -23,19 +26,20 @@ type setupStep struct {
 	Icon  string
 	Title string
 	Body  string
+	CTA   string
 	Done  bool
 }
 
 func (v ProjectOverviewView) setupComplete() bool {
-	return v.Credentials > 0 && v.Spreadsheets > 0 && v.Sheets > 0
+	return v.Credentials > 0 && v.Spreadsheets > 0 && v.Sheets > 0 && v.HasUsableKey
 }
 
 func (v ProjectOverviewView) setupSteps(d web.LayoutData) []setupStep {
 	return []setupStep{
-		{Key: "credential", Path: "/credentials", Icon: "shield", Title: d.Tr("project_overview.step_credential_title"), Body: d.Tr("project_overview.step_credential_body"), Done: v.Credentials > 0},
-		{Key: "spreadsheet", Path: "/spreadsheets", Icon: "file-spreadsheet", Title: d.Tr("project_overview.step_spreadsheet_title"), Body: d.Tr("project_overview.step_spreadsheet_body"), Done: v.Spreadsheets > 0},
-		{Key: "sheet", Path: "/sheets", Icon: "table-2", Title: d.Tr("project_overview.step_sheet_title"), Body: d.Tr("project_overview.step_sheet_body"), Done: v.Sheets > 0},
-		{Key: "apikey", Path: "/apikeys", Icon: "key", Title: d.Tr("project_overview.step_apikey_title"), Body: d.Tr("project_overview.step_apikey_body")},
+		{Key: "credential", Path: "/credentials", Icon: "shield", Title: d.Tr("project_overview.step_credential_title"), Body: d.Tr("project_overview.step_credential_body"), CTA: d.Tr("project_overview.step_credential_cta"), Done: v.Credentials > 0},
+		{Key: "spreadsheet", Path: "/spreadsheets", Icon: "file-spreadsheet", Title: d.Tr("project_overview.step_spreadsheet_title"), Body: d.Tr("project_overview.step_spreadsheet_body"), CTA: d.Tr("project_overview.step_spreadsheet_cta"), Done: v.Spreadsheets > 0},
+		{Key: "sheet", Path: "/sheets", Icon: "table-2", Title: d.Tr("project_overview.step_sheet_title"), Body: d.Tr("project_overview.step_sheet_body"), CTA: d.Tr("project_overview.step_sheet_cta"), Done: v.Sheets > 0},
+		{Key: "apikey", Path: "/apikeys", Icon: "key", Title: d.Tr("project_overview.step_apikey_title"), Body: d.Tr("project_overview.step_apikey_body"), CTA: d.Tr("project_overview.step_apikey_cta"), Done: v.HasUsableKey},
 	}
 }
 
@@ -75,6 +79,7 @@ templ ProjectOverviewPage(d web.LayoutData, v ProjectOverviewView) {
 					<div class="card-actions mt-4 gap-2">
 						@AppButton(ButtonProps{Label: d.Tr("project_overview.open_sheets"), Icon: "table-2", Href: d.ProjectPath(v.ProjectSlug, "/sheets")})
 						@AppButton(ButtonProps{Kind: ButtonSecondary, Label: d.Tr("project_overview.open_apikeys"), Icon: "key", Href: d.ProjectPath(v.ProjectSlug, "/apikeys")})
+						@AppButton(ButtonProps{Kind: ButtonSecondary, Label: d.Tr("project_overview.open_developers"), Icon: "code", Href: d.ProjectPath(v.ProjectSlug, "/developers")})
 					</div>
 				</div>
 			</section>
@@ -93,7 +98,8 @@ templ setupChecklist(d web.LayoutData, v ProjectOverviewView) {
 			<p class="mt-1 text-sm text-base-content/70">{ d.Tr("project_overview.setup_subtitle") }</p>
 			<ol class="mt-4 flex flex-col gap-2">
 				for i, s := range steps {
-					<li data-step={ s.Key } data-step-done?={ s.Done } data-step-next?={ i == next } class={ "flex flex-wrap items-center gap-3 rounded-field border p-3 sm:flex-nowrap", templ.KV("border-primary/40 bg-primary/5", i == next), templ.KV("border-base-300", i != next) }>
+					<li data-step={ s.Key } data-step-done?={ s.Done } data-step-next?={ i == next } class={ "flex min-w-0 flex-col gap-3 rounded-field border p-3", templ.KV("border-primary/40 bg-primary/5", i == next), templ.KV("border-base-300", i != next) }>
+						<div class="flex min-w-0 flex-wrap items-center gap-3 sm:flex-nowrap">
 						<span class={ "grid size-8 shrink-0 place-items-center rounded-full border text-sm font-semibold", templ.KV("border-success/40 bg-success/10 text-success", s.Done), templ.KV("border-base-300 bg-base-200 text-base-content/70", !s.Done) }>
 							if s.Done {
 								@icons.Icon("check", "size-4")
@@ -106,15 +112,36 @@ templ setupChecklist(d web.LayoutData, v ProjectOverviewView) {
 							<span class="mt-0.5 block text-xs text-base-content/70">{ s.Body }</span>
 						</span>
 						if i == next {
-							@AppButton(ButtonProps{Label: d.Tr("project_overview.step_start"), Icon: s.Icon, Href: d.ProjectPath(v.ProjectSlug, s.Path), Attrs: templ.Attributes{"data-step-action": s.Key}})
-						} else {
+							@AppButton(ButtonProps{Label: s.CTA, Icon: s.Icon, Href: d.ProjectPath(v.ProjectSlug, s.Path), Attrs: templ.Attributes{"data-step-action": s.Key}})
+						} else if s.Done {
 							@AppButton(ButtonProps{Kind: ButtonSecondary, Label: d.Tr("common.open"), Icon: s.Icon, Href: d.ProjectPath(v.ProjectSlug, s.Path), Attrs: templ.Attributes{"data-step-action": s.Key}})
+						} else {
+							@AppButton(ButtonProps{Kind: ButtonSecondary, Label: s.CTA, Icon: s.Icon, Href: d.ProjectPath(v.ProjectSlug, s.Path), Attrs: templ.Attributes{"data-step-action": s.Key}})
+						}
+						</div>
+						if s.Key == "apikey" && v.KeylessCurl != "" {
+							@keylessCurl(d, v.KeylessCurl, v.KeylessSheet)
 						}
 					</li>
 				}
 			</ol>
 		</div>
 	</section>
+}
+
+templ keylessCurl(d web.LayoutData, curl, sheet string) {
+	<div data-keyless-curl class="flex min-w-0 flex-col gap-2">
+		<div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+			<span class="min-w-0">
+				<span class="block text-xs font-medium">{ d.Tr("project_overview.try_public_heading") }</span>
+				if sheet != "" {
+					<span class="block text-xs text-base-content/70">{ d.Tr("project_overview.try_public_body", "Sheet", sheet) }</span>
+				}
+			</span>
+			@CopyButton(d, curl, d.Tr("common.copy")+": curl")
+		</div>
+		@CodeBlock(d.Tr("project_overview.try_public_heading"), curl, "")
+	</div>
 }
 
 templ overviewStat(href, key, icon, label string, count int) {

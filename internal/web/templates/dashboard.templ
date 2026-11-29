@@ -37,10 +37,10 @@ templ DashboardPage(d web.LayoutData, v DashboardView) {
 			<div class="card border border-dashed border-base-300 bg-base-100">
 				<div class="card-body items-center gap-2 p-8 text-center">
 					@icons.Icon("folder", "size-8 text-base-content/70")
-					<p class="text-sm text-base-content/70">No projects yet.</p>
+					<p class="text-sm text-base-content/70">{ d.Tr("projects.empty") }</p>
 					if canCreateProject(d) {
 						<div class="card-actions mt-2 justify-center">
-							@AppButton(ButtonProps{Label: "Create the first one", Href: d.OrgPath("/projects/new")})
+							@AppButton(ButtonProps{Label: d.Tr("dashboard.empty_create"), Href: d.OrgPath("/projects/new")})
 						</div>
 					} else {
 						<p class="text-sm text-base-content/70">{ d.Tr("projects.create_managers_only") }</p>
@@ -59,7 +59,7 @@ templ DashboardPage(d web.LayoutData, v DashboardView) {
 										@Badge(ToneNeutral, d.Tr("common.current"))
 									}
 									if p.System {
-										@Badge(ToneWarning, d.Tr("common.system"))
+										@SystemBadge(d, false)
 									}
 								</div>
 							</div>

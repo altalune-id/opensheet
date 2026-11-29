@@ -23,6 +23,7 @@ type navGroup struct {
 //i18n:use nav.sheets
 //i18n:use nav.group_data
 //i18n:use nav.group_developers
+//i18n:use nav.developers
 //i18n:use nav.apikeys
 //i18n:use nav.project_settings
 func projectNav() []navGroup {
@@ -34,6 +35,7 @@ func projectNav() []navGroup {
 			{Key: "sheets", Path: "/sheets", Icon: "table-2", LabelKey: "nav.sheets"},
 		}},
 		{LabelKey: "nav.group_developers", Collapsed: true, Items: []navItem{
+			{Key: "developers", Path: "/developers", Icon: "code", LabelKey: "nav.developers"},
 			{Key: "apikeys", Path: "/apikeys", Icon: "key", LabelKey: "nav.apikeys"},
 		}},
 		{Items: []navItem{{Key: "project_settings", Path: "/settings", Icon: "settings", LabelKey: "nav.project_settings"}}},

@@ -84,6 +84,7 @@ type BulkPublishView struct {
 	NoAccess        *NoAccessView
 	NoneSelected    bool
 	Notice          string
+	HasUsableKey    bool
 }
 
 templ SpreadsheetSection(d web.LayoutData, v SpreadsheetsView) {
@@ -518,6 +519,9 @@ templ SpreadsheetBulkPublish(d web.LayoutData, v BulkPublishView) {
 					@AppButton(ButtonProps{Type: "submit", Label: d.Tr("spreadsheets.bulk_submit"), Icon: "plus"})
 				</div>
 			</form>
+			if !v.HasUsableKey {
+				@bulkNextAPIKey(d, v.ProjectSlug)
+			}
 		</div>
 	</section>
 }
@@ -540,3 +544,9 @@ func bulkRows(rows []BulkTabRow, published bool) []BulkTabRow {
 }
 
 const bulkFailure = "mt-1 text-xs text-error"
+
+templ bulkNextAPIKey(d web.LayoutData, projectSlug string) {
+	<p data-next-step="apikey" class="text-sm text-base-content/70">
+		@linkSentence(d, "spreadsheets.bulk_next_apikey", d.ProjectPath(projectSlug, "/apikeys"), d.Tr("spreadsheets.bulk_next_apikey_link"), "link link-primary", false)
+	</p>
+}

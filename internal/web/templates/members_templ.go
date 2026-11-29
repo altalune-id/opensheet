@@ -265,7 +265,7 @@ func MembersPage(d web.LayoutData, v MembersView) templ.Component {
 					}
 				}
 				if m.System {
-					templ_7745c5c3_Err = Badge(ToneWarning, d.Tr("common.system")).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = SystemBadge(d, true).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}

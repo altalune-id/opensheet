@@ -46,6 +46,7 @@ type SheetView struct {
 	DataURL          string
 	Error            string
 	ErrorCode        string
+	Curl             func(method, url string) string
 }
 
 type SheetPreview struct {
@@ -279,7 +280,6 @@ templ SheetPage(d web.LayoutData, v SheetView) {
 				@endpointRow(d, v, "DELETE", v.DataURL+"/rows/$ROW_ID", d.Tr("sheets.endpoint_delete_row"), authn.ScopeSheetsWrite, true)
 				@endpointRow(d, v, "DELETE", v.DataURL+"/cache", d.Tr("sheets.endpoint_purge"), authn.ScopeCachePurge, false)
 			</ul>
-			@curlCopyScript(d.Nonce)
 			if v.Public {
 				<p data-public-warning class="mt-2 text-xs text-error">{ d.Tr("sheets.public_warning") }</p>
 			} else {
@@ -416,6 +416,9 @@ templ endpointRow(d web.LayoutData, v SheetView, method, path, hint, scope strin
 		class={ "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5", templ.KV("opacity-50", needsWrite && !v.Writable) }
 		if needsWrite && !v.Writable {
 			data-endpoint-disabled
+		} else {
+			data-method={ method }
+			data-path={ path }
 		}
 	>
 		<span class={ methodBadgeClass(method) }>{ method }</span>
@@ -424,18 +427,7 @@ templ endpointRow(d web.LayoutData, v SheetView, method, path, hint, scope strin
 		if needsWrite && !v.Writable {
 			<span class="shrink-0 text-xs text-base-content/70">{ d.Tr("sheets.endpoint_needs_writable") }</span>
 		} else {
-			<button
-				type="button"
-				data-copy-curl
-				data-method={ method }
-				data-path={ path }
-				data-public={ publicFlag(v.Public, method) }
-				data-copied-label={ d.Tr("common.copied") }
-				class={ curlCopyButton }
-			>
-				@icons.Icon("clipboard", "size-3.5 shrink-0")
-				<span data-copy-label>{ d.Tr("sheets.copy_curl") }</span>
-			</button>
+			@CopyButton(d, v.curl(method, path), d.Tr("sheets.copy_curl"))
 		}
 		<p class="w-full text-xs text-base-content/70">{ hint }</p>
 	</li>
@@ -454,12 +446,11 @@ func methodBadgeClass(method string) string {
 	return base + "badge-success"
 }
 
-// publicFlag reports whether the curl may omit the bearer header: only a public sheet's read is keyless.
-func publicFlag(public bool, method string) string {
-	if public && method == "GET" {
-		return "1"
+func (v SheetView) curl(method, path string) string {
+	if v.Curl == nil {
+		return ""
 	}
-	return "0"
+	return v.Curl(method, path)
 }
 
 // Destructive-action styling, shared so every delete control reads the same.
@@ -468,65 +459,3 @@ const (
 	dangerButton     = "btn btn-outline btn-error shrink-0 whitespace-nowrap lg:btn-sm"
 )
 
-const curlCopyButton = "btn btn-outline btn-sm shrink-0 whitespace-nowrap max-lg:btn-md"
-
-// curlCopyScript copies a ready-to-run curl for every [data-copy-curl] button.
-templ curlCopyScript(nonce string) {
-	<script nonce={ nonce }>
-	if (!window.opensheetCurlCopyBound) {
-	window.opensheetCurlCopyBound = true;
-	(function() {
-		function flash(btn) {
-			var label = btn.querySelector('[data-copy-label]');
-			if (!label || btn.dataset.copyBusy) return;
-			btn.dataset.copyBusy = '1';
-			var was = label.textContent;
-			label.textContent = btn.getAttribute('data-copied-label') || was;
-			window.setTimeout(function() {
-				label.textContent = was;
-				delete btn.dataset.copyBusy;
-			}, 1500);
-		}
-		function write(text, btn) {
-			if (navigator.clipboard && window.isSecureContext) {
-				navigator.clipboard.writeText(text).then(function() { flash(btn); });
-				return;
-			}
-			var ta = document.createElement('textarea');
-			ta.value = text;
-			ta.setAttribute('readonly', '');
-			ta.style.position = 'fixed';
-			ta.style.opacity = '0';
-			document.body.appendChild(ta);
-			ta.select();
-			try { document.execCommand('copy'); flash(btn); } catch (e) {}
-			document.body.removeChild(ta);
-		}
-		function endpointURL(btn) {
-			var path = btn.getAttribute('data-path') || '';
-			if (/^https?:\/\//.test(path)) return path;
-			return window.location.origin + path;
-		}
-		function curlFor(btn) {
-			var method = btn.getAttribute('data-method') || 'GET';
-			var parts = ['curl'];
-			if (method !== 'GET') parts.push('-X ' + method);
-			parts.push("'" + endpointURL(btn) + "'");
-			if (btn.getAttribute('data-public') !== '1') {
-				parts.push("-H 'Authorization: Bearer $OPENSHEET_API_KEY'");
-			}
-			if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
-				parts.push("-H 'Content-Type: application/json'");
-				parts.push("-d '" + (btn.getAttribute('data-body') || '{"column": "value"}') + "'");
-			}
-			return parts.join(' \\\n  ');
-		}
-		document.addEventListener('click', function(e) {
-			if (!e.target || !e.target.closest) return;
-			var btn = e.target.closest('[data-copy-curl]');
-			if (btn) write(curlFor(btn), btn);
-		});
-	})();
-	}
-	</script>
-}

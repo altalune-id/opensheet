@@ -45,7 +45,7 @@ func (h *CredentialHandler) GetList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	Render(w, sc.req, templates.CredentialsLayout(
-		h.LayoutForProject(sc.req, "Credentials", sc.org.Slug, sc.project, "credentials"),
+		h.LayoutForProject(sc.req, i18n.TranslatorFrom(sc.req.Context()).T("nav.credentials"), sc.org.Slug, sc.project, "credentials"),
 		view,
 	))
 }

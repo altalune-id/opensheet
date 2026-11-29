@@ -188,7 +188,7 @@ func ProjectsPage(d web.LayoutData, v ProjectsView) templ.Component {
 					return templ_7745c5c3_Err
 				}
 				if p.System {
-					templ_7745c5c3_Err = Badge(ToneWarning, d.Tr("common.system")).Render(ctx, templ_7745c5c3_Buffer)
+					templ_7745c5c3_Err = SystemBadge(d, false).Render(ctx, templ_7745c5c3_Buffer)
 					if templ_7745c5c3_Err != nil {
 						return templ_7745c5c3_Err
 					}

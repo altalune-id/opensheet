@@ -1,0 +1,17 @@
+{{- if and .Auth (not .Key)}}import os
+
+{{end -}}
+import requests
+
+res = requests.request(
+    {{lit .Method}},
+    {{lit .URL}},
+{{- if .Auth}}
+    headers={"Authorization": {{if .Key}}{{lit (print "Bearer " .Key)}}{{else}}f"Bearer {os.environ['OPENSHEET_API_KEY']}"{{end}}{{if .Body}}, "Content-Type": "application/json"{{end}}},
+{{- end}}
+{{- if .Body}}
+    data={{lit .Body}},
+{{- end}}
+    timeout=10,
+)
+print(res.status_code, res.json())

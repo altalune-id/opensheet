@@ -95,7 +95,7 @@ func TestSpreadsheetHandler_PickRefusesReauthAndServiceAccount(t *testing.T) {
 
 	rec = f.do(t, http.MethodGet, f.pickRoute(stale.ID), "")
 	assert.Equal(t, http.StatusConflict, rec.Code)
-	assert.Contains(t, rec.Body.String(), "reconnecting")
+	assert.Contains(t, rec.Body.String(), "google.error.reauth")
 }
 
 func TestSpreadsheetHandler_PickIsProjectScoped(t *testing.T) {

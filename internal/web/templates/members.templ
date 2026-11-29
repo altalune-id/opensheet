@@ -94,7 +94,7 @@ templ MembersPage(d web.LayoutData, v MembersView) {
 										@Badge(ToneNeutral, d.Tr("members.you"))
 									}
 									if m.System {
-										@Badge(ToneWarning, d.Tr("common.system"))
+										@SystemBadge(d, true)
 									}
 								</p>
 								<p class="truncate text-xs text-base-content/70" title={ m.Email }>

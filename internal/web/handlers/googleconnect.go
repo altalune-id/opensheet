@@ -101,7 +101,7 @@ func decodePickerState(secret []byte, signed string) (pickerState, error) {
 // GetCallback completes a Google consent and returns the browser to where the connect started.
 func (h *GoogleConnectHandler) GetCallback(w http.ResponseWriter, r *http.Request) {
 	if !h.Caps.GoogleConnect {
-		h.ErrorPage(w, r, http.StatusNotFound, "Not available", "This deployment has no Google OAuth client configured.")
+		h.googleError(w, r, "", http.StatusNotFound, "google.error.failed_title", "google.error.not_configured")
 		return
 	}
 	p, _, ok := h.RequireSignedIn(w, r)
@@ -113,28 +113,26 @@ func (h *GoogleConnectHandler) GetCallback(w http.ResponseWriter, r *http.Reques
 	target, err := h.Connect.Target(state)
 	if err != nil {
 		h.LogErr("web google connect: state", err)
-		h.ErrorPage(w, r, http.StatusBadRequest, "Connect link expired",
-			"Start the Google connection again from the credentials page.", err)
+		h.googleError(w, r, "", http.StatusBadRequest, "google.error.state_expired_title", "google.error.state_expired_body", err)
 		return
 	}
 	if target.UserID != p.UserID {
 		h.LogErr("web google connect: state", errors.New("connect state was issued to another user"))
-		h.ErrorPage(w, r, http.StatusBadRequest, "Connect link expired",
-			"Start the Google connection again from the credentials page.")
+		h.googleError(w, r, "", http.StatusBadRequest, "google.error.state_expired_title", "google.error.state_expired_body")
 		return
 	}
-	if !h.stillMember(w, r, p, target) {
+	back, ok := h.stillMember(w, r, p, target)
+	if !ok {
 		return
 	}
 	if err := checkDriveFileGranted(q.Get("scope")); err != nil {
-		h.ErrorPage(w, r, http.StatusBadRequest, "Google Drive access is required",
-			"opensheet needs the Google Drive file permission to read the sheets you pick. Connect again and leave that permission ticked.")
+		h.googleError(w, r, back, http.StatusBadRequest, "google.error.scope_title", "google.error.scope_body")
 		return
 	}
 	c, err := h.Connect.Complete(r.Context(), q.Get("code"), state, p.UserID)
 	if err != nil {
 		h.LogErr("web google connect: complete", err)
-		h.ErrorPage(w, r, connectStatus(err), "Connect failed", connectMessage(err), err)
+		h.googleError(w, r, back, connectStatus(err), "google.error.failed_title", connectMessageKey(err), err)
 		return
 	}
 	http.Redirect(w, r, withConnected(ResolveReturnTo(h.Cfg.HTTP.BasePath, target.ReturnTo), c.ID), http.StatusSeeOther) //nolint:gosec // G710: destination sanitized via ResolveReturnTo → SanitizeReturnTo
@@ -151,30 +149,34 @@ func withConnected(dest string, credID uuid.UUID) string {
 	return u.String()
 }
 
-// SECURITY: a connect may only land in a project of an org the signed-in user still belongs to, the same gate RequireProject applies when the connect starts.
-func (h *GoogleConnectHandler) stillMember(w http.ResponseWriter, r *http.Request, p session.Principal, target credential.ConnectTarget) bool {
+// SECURITY: a connect may only land in a project of an org the signed-in user still belongs to, the same gate RequireProject applies when the connect starts. The returned back path comes only from that verified project.
+func (h *GoogleConnectHandler) stillMember(w http.ResponseWriter, r *http.Request, p session.Principal, target credential.ConnectTarget) (string, bool) {
 	ctx, err := h.Authz.Bind(r.Context(), p, tenant.Context{OrgID: target.OrgID, UserID: target.UserID})
 	if err != nil {
 		h.bindFailed(w, r, err)
-		return false
+		return "", false
 	}
 	proj, err := h.Projects.ByID(ctx, target.ProjectID)
 	if err != nil || proj.OrgID != target.OrgID || !session.PrincipalFrom(ctx).ReachesProject(target.OrgID, target.ProjectID) {
-		h.ErrorPage(w, r, http.StatusNotFound, "Project not found", "No project with that id in this organization.", err)
-		return false
+		h.googleError(w, r, "", http.StatusNotFound, "google.error.project_missing_title", "google.error.project_missing_body", err)
+		return "", false
 	}
-	return true
+	o, err := h.Orgs.ByID(ctx, target.OrgID)
+	if err != nil {
+		return "", true
+	}
+	return projectPath(o.Slug, proj.Slug, "/credentials"), true
 }
 
 // GetPicker renders the Google Picker for a connected account.
 func (h *GoogleConnectHandler) GetPicker(w http.ResponseWriter, r *http.Request) {
 	if !h.Caps.GooglePicker {
-		h.ErrorPage(w, r, http.StatusNotFound, "Not available", "This deployment has no Google Picker API key configured.")
+		h.googleError(w, r, "", http.StatusNotFound, "google.error.picker_unavailable_title", "google.error.picker_not_configured")
 		return
 	}
 	st, err := decodePickerState(h.Key(web.PurposeGooglePicker), r.URL.Query().Get("state"))
 	if err != nil {
-		h.ErrorPage(w, r, http.StatusBadRequest, "Bad picker link", "Open the Picker from the spreadsheets page.")
+		h.googleError(w, r, "", http.StatusBadRequest, "google.error.bad_picker_link_title", "google.error.bad_picker_link")
 		return
 	}
 	sc, ok := h.requireProjectSlugs(w, r, st.Org, st.Project)
@@ -183,7 +185,7 @@ func (h *GoogleConnectHandler) GetPicker(w http.ResponseWriter, r *http.Request)
 	}
 	credID, err := uuid.Parse(st.CredentialID)
 	if err != nil {
-		h.ErrorPage(w, sc.req, http.StatusBadRequest, "Bad picker link", "Open the Picker from the spreadsheets page.")
+		h.googleError(w, sc.req, sc.credentialsPath(), http.StatusBadRequest, "google.error.bad_picker_link_title", "google.error.bad_picker_link")
 		return
 	}
 	c, token, ok := h.browserToken(w, sc, credID)
@@ -215,12 +217,11 @@ func (h *GoogleConnectHandler) Register(mux web.Mux) {
 func (h *GoogleConnectHandler) browserToken(w http.ResponseWriter, sc ProjectScope, credID uuid.UUID) (*credential.Credential, string, bool) {
 	c, err := h.Credentials.ByID(sc.req.Context(), credID)
 	if err != nil {
-		h.ErrorPage(w, sc.req, http.StatusNotFound, "Credential not found", "That credential no longer exists in this project.", err)
+		h.googleError(w, sc.req, sc.credentialsPath(), http.StatusNotFound, "google.error.credential_missing_title", "google.error.credential_missing_body", err)
 		return nil, "", false
 	}
 	if c.Kind != credential.KindGoogleOAuth {
-		h.ErrorPage(w, sc.req, http.StatusConflict, "Not a Google account",
-			"The Picker needs a connected Google account. A service-account credential cannot open it.")
+		h.googleError(w, sc.req, sc.credentialsPath(), http.StatusConflict, "google.error.not_google_account_title", "google.error.not_google_account")
 		return nil, "", false
 	}
 	if !h.refuseNonConnector(w, sc, c) {
@@ -229,14 +230,13 @@ func (h *GoogleConnectHandler) browserToken(w http.ResponseWriter, sc ProjectSco
 	ts, err := h.Credentials.TokenSourceFor(sc.req.Context(), credID, driveFileScope)
 	if err != nil {
 		h.LogErr("web google picker: token source", err)
-		h.ErrorPage(w, sc.req, http.StatusBadGateway, "Google is unreachable", connectMessage(err), err)
+		h.googleError(w, sc.req, sc.credentialsPath(), http.StatusBadGateway, "google.error.unreachable_title", connectMessageKey(err), err)
 		return nil, "", false
 	}
 	token, err := ts.Token()
 	if err != nil {
 		h.LogErr("web google picker: token", err)
-		h.ErrorPage(w, sc.req, http.StatusBadGateway, "Google is unreachable",
-			"Could not mint an access token for that Google account. Reconnect it and try again.")
+		h.googleError(w, sc.req, sc.credentialsPath(), http.StatusBadGateway, "google.error.unreachable_title", "google.error.unreachable")
 		return nil, "", false
 	}
 	return c, token.AccessToken, true
@@ -249,7 +249,7 @@ func (d Deps) refuseNonConnector(w http.ResponseWriter, sc ProjectScope, c *cred
 	if c.AuthorizedByUserID == sc.principal.UserID {
 		return true
 	}
-	d.ErrorPage(w, sc.req, http.StatusForbidden, "Not your Google account", i18n.TranslatorFrom(sc.req.Context()).T("picker.not_connector"))
+	d.googleError(w, sc.req, sc.credentialsPath(), http.StatusForbidden, "google.error.not_connector_title", "picker.not_connector")
 	return false
 }
 
@@ -272,16 +272,31 @@ func connectStatus(err error) int {
 	return http.StatusBadGateway
 }
 
-func connectMessage(err error) string {
+func connectMessageKey(err error) string {
 	switch {
 	case credential.IsStateInvalidError(err):
-		return "Start the Google connection again from the credentials page."
+		return "google.error.state_expired_body"
 	case credential.IsNoRefreshTokenError(err):
-		return "Google returned no refresh token. Remove opensheet's access in your Google account, then connect again."
+		return "google.error.no_refresh"
 	case credential.IsNotConfiguredError(err):
-		return "This deployment has no Google OAuth client configured."
+		return "google.error.not_configured"
 	case credential.IsReauthNeededError(err):
-		return "That credential needs reconnecting."
+		return "google.error.reauth"
 	}
-	return "Google rejected the connection. Try again."
+	return "google.error.rejected"
+}
+
+//i18n:use google.error.*
+
+func (d Deps) googleError(w http.ResponseWriter, r *http.Request, back string, status int, titleKey, bodyKey string, cause ...error) {
+	tr := i18n.TranslatorFrom(r.Context())
+	view := templates.ErrorView{Status: status, Title: tr.T(titleKey), Message: tr.T(bodyKey), Code: ErrorRef(cause...)}
+	if back != "" {
+		view.BackLabel, view.BackHref = tr.T("google.error.back"), web.Path(d.Cfg.HTTP.BasePath, back)
+	}
+	d.renderError(w, r, view)
+}
+
+func (sc ProjectScope) credentialsPath() string {
+	return projectPath(sc.org.Slug, sc.project.Slug, "/credentials")
 }

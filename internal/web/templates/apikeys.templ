@@ -70,8 +70,21 @@ type APIKeyRow struct {
 
 // APIKeyMinted carries a mint's plaintext secret. SECURITY: rendered once, into the response that follows the mint; never persisted.
 type APIKeyMinted struct {
-	Name      string
-	Plaintext string
+	ID             string
+	Name           string
+	Plaintext      string
+	Curl           []Snippet
+	Sheet          string
+	PublishPath    string
+	DevelopersPath string
+}
+
+// APIKeyPreset is one access tile on the project key form; Value is read or read-write.
+type APIKeyPreset struct {
+	Value    string
+	LabelKey string
+	HelpKey  string
+	Checked  bool
 }
 
 // APIKeysView renders the project, org or personal key page; Base is the page's own URL and each row carries its own action base.
@@ -88,6 +101,7 @@ type APIKeysView struct {
 	Orgs      []APIKeyOrgOption
 	Expiries  []APIKeyExpiryOption
 	Minted    *APIKeyMinted
+	Presets   []APIKeyPreset
 	ErrorKind string
 	ErrorCode string
 }
@@ -114,25 +128,33 @@ templ apikeyBanner(d web.LayoutData, kind, code string) {
 	}
 }
 
-// apikeyMintedBanner shows the one-time plaintext. It is reachable only through APIKeysView.Minted,
-// which the handler sets solely on the response that immediately follows a successful mint.
-templ apikeyMintedBanner(d web.LayoutData, m *APIKeyMinted) {
-	<div class="alert alert-soft alert-warning alert-vertical mb-4 items-start text-sm sm:alert-horizontal">
-		<div class="flex w-full min-w-0 flex-col gap-2">
-			<p tabindex="-1" data-focus-after-swap class="font-semibold outline-none">{ d.Tr("apikey.minted_heading") }</p>
-			<p class="text-xs">{ d.Tr("apikey.minted_warning") }</p>
-			<div class="join w-full items-stretch">
-				<code class="join-item flex min-w-0 flex-1 items-center border border-base-300 bg-base-100 px-3 py-2 font-mono text-sm break-all text-base-content select-all" dir="ltr">{ m.Plaintext }</code>
-				<button
-					type="button"
-					data-copy={ m.Plaintext }
-					data-copy-label={ d.Tr("common.copy") }
-					data-copied-label={ d.Tr("common.copy_done") }
-					aria-label={ d.Tr("common.copy") }
-					class="btn join-item h-auto min-h-11 lg:min-h-8"
-				>
-					@icons.Icon("copy", "size-4")
-				</button>
+// apikeyMintedBanner shows the one-time plaintext. SECURITY: reachable only through APIKeysView.Minted, set solely on the response that follows a mint.
+templ apikeyMintedBanner(d web.LayoutData, base string, m *APIKeyMinted) {
+	<div data-shown-once class="alert alert-warning alert-soft alert-vertical mb-4 items-start text-sm sm:alert-horizontal">
+		@icons.Icon("key-round", "size-5 shrink-0")
+		<div class="flex w-full min-w-0 flex-col gap-3">
+			<div>
+				<p tabindex="-1" data-focus-after-swap class="font-semibold outline-none">{ d.Tr("apikey.minted_heading") }</p>
+				<p class="text-xs">{ d.Tr("apikey.minted_warning") }</p>
+			</div>
+			@SecretField(d, "apikey-minted-key", d.Tr("apikey.copy_key"), m.Plaintext)
+			if len(m.Curl) > 0 {
+				<div class="flex min-w-0 flex-col gap-2">
+					<p class="font-medium">{ d.Tr("apikey.minted_try", "Sheet", m.Sheet) }</p>
+					@Tabs(d, snippetTabs(d, "mint", d.Tr("apikey.minted_try", "Sheet", m.Sheet), m.Curl))
+				</div>
+			}
+			if m.PublishPath != "" {
+				<p>{ d.Tr("apikey.minted_no_sheet") }</p>
+			}
+			<div class="flex flex-wrap items-center gap-2">
+				if m.DevelopersPath != "" {
+					@AppButton(ButtonProps{Kind: ButtonSecondary, Label: d.Tr("apikey.minted_developers"), Icon: "code", Href: m.DevelopersPath, Attrs: templ.Attributes{"data-minted-developers": true}})
+				}
+				if m.PublishPath != "" {
+					@AppButton(ButtonProps{Kind: ButtonSecondary, Label: d.Tr("apikey.minted_no_sheet_cta"), Icon: "plus", Href: m.PublishPath, Attrs: templ.Attributes{"data-minted-publish": true}})
+				}
+				@AppButton(ButtonProps{Kind: ButtonGhost, Label: d.Tr("apikey.minted_done"), Href: base})
 			</div>
 		</div>
 	</div>
@@ -282,7 +304,7 @@ templ apikeyRowItem(d web.LayoutData, v APIKeysView, k APIKeyRow) {
 templ APIKeyList(d web.LayoutData, v APIKeysView) {
 	<hx-partial hx-target="#apikey-minted" hx-swap="innerHTML" hx-nonce={ d.Nonce }>
 		if v.Minted != nil {
-			@apikeyMintedBanner(d, v.Minted)
+			@apikeyMintedBanner(d, v.Base, v.Minted)
 		}
 	</hx-partial>
 	@apikeyListBody(d, v)
@@ -412,16 +434,133 @@ templ apikeyMintForm(d web.LayoutData, v APIKeysView) {
 	</form>
 }
 
+// presetShown returns the class that shows an element only while the preset radio with value is checked.
+func presetShown(value string) string {
+	if value == "read-write" {
+		return "hidden group-has-[input[name=preset][value=read-write]:checked]:block"
+	}
+	return "hidden group-has-[input[name=preset][value=read]:checked]:block"
+}
+
+func presetIcon(value string) string {
+	if value == "read-write" {
+		return "pencil"
+	}
+	return "eye"
+}
+
+templ apikeyPresetTile(d web.LayoutData, p APIKeyPreset) {
+	<label class="card card-sm cursor-pointer border border-base-300 bg-base-100 has-checked:border-primary has-checked:bg-primary/10 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary">
+		<span class="card-body flex-row items-start gap-3 p-4" data-scan-asym="equal-height grid tiles keep their text top-aligned">
+			<input type="radio" name="preset" form="apikey-mint-form" value={ p.Value } checked?={ p.Checked } class="radio radio-sm mt-0.5"/>
+			<span class="flex min-w-0 flex-col gap-1">
+				<span class="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
+					@icons.Icon(presetIcon(p.Value), "size-4 shrink-0")
+					{ d.Tr(p.LabelKey) }
+				</span>
+				<span class="text-sm text-base-content/70">{ d.Tr(p.HelpKey) }</span>
+			</span>
+		</span>
+	</label>
+}
+
+// apikeyPresetCreate is the project key flow: preset tiles, then a dialog that restates the chosen access before minting.
+templ apikeyPresetCreate(d web.LayoutData, v APIKeysView) {
+	<section aria-labelledby="apikey-create-h" class="group card min-w-0 border border-base-300 bg-base-100">
+		<div class="card-body min-w-0 gap-4 p-4 sm:p-6">
+			<div>
+				<h2 id="apikey-create-h" class="card-title text-base">{ d.Tr("apikey.preset_heading") }</h2>
+				<p class="mt-1 text-sm text-base-content/70">{ d.Tr("apikey.form_subtitle") }</p>
+			</div>
+			<fieldset aria-labelledby="apikey-create-h" class="grid min-w-0 gap-3 sm:grid-cols-2">
+				for _, p := range v.Presets {
+					@apikeyPresetTile(d, p)
+				}
+			</fieldset>
+			@Disclosure(d.Tr("apikey.advanced")) {
+				<div class="flex flex-col gap-2">
+					<p class="text-xs text-base-content/70">{ d.Tr("apikey.advanced_hint") }</p>
+					<div class="flex flex-wrap gap-2">
+						for _, opt := range v.Scopes {
+							<label class="badge h-auto min-h-11 max-w-full cursor-pointer gap-2 border-base-300 bg-base-200 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
+								<input type="checkbox" name="scopes" value={ opt.Value } form="apikey-mint-form" class="checkbox checkbox-xs shrink-0"/>
+								<span>{ d.Tr(opt.LabelKey) }</span>
+							</label>
+						}
+					</div>
+				</div>
+			}
+			<p class="hidden text-xs text-base-content/70 group-has-[input[name=scopes]:checked]:block">{ d.Tr("apikey.custom_scopes") }</p>
+			<div class="card-actions">
+				<button type="button" data-dialog-open="apikey-dialog" class={ ButtonClass(ButtonPrimary) }>{ d.Tr("apikey.preset_continue") }</button>
+			</div>
+		</div>
+		@AppModal(d, "apikey-dialog", d.Tr("apikey.form_heading")) {
+			<form
+				id="apikey-mint-form"
+				method="post"
+				action={ templ.SafeURL(v.Base) }
+				hx-post={ v.Base }
+				hx-nonce={ d.Nonce }
+				hx-target="#apikey-list"
+				hx-swap="outerHTML show:#apikey-minted:top"
+				hx-disable="find button, find input, find select"
+				hx-status:4xx="target:#hx-error swap:innerHTML"
+				hx-status:5xx="target:#hx-error swap:innerHTML"
+				data-reset-on-success
+				class="flex min-w-0 flex-col gap-4"
+			>
+				<div class="flex flex-col gap-1 text-sm">
+					<p class="font-medium">{ d.Tr("apikey.access_label") }</p>
+					<div class="group-has-[input[name=scopes]:checked]:hidden">
+						for _, p := range v.Presets {
+							<p class={ presetShown(p.Value) }>{ d.Tr(p.LabelKey) }</p>
+						}
+					</div>
+					<p class="hidden group-has-[input[name=scopes]:checked]:block">{ d.Tr("apikey.custom_scopes") }</p>
+				</div>
+				{{ name := FieldProps{ID: "apikey-name", Label: d.Tr("apikey.name_label"), Help: apikeyNameHint(d), Required: true} }}
+				@FormField(d, name) {
+					<input name="name" type="text" dir="auto" autocomplete="off" class={ InputClass() } { InputAttrs(name)... }/>
+				}
+				if len(v.Resources) > 0 {
+					@apikeyResourceFields(d, v)
+				}
+				@FormField(d, FieldProps{ID: "apikey-expires", Label: d.Tr("apikey.expires_label"), Required: true}) {
+					<select name="expires_in" class="select w-full max-w-xs lg:select-sm" { InputAttrs(FieldProps{ID: "apikey-expires", Required: true})... }>
+						for _, e := range v.Expiries {
+							<option value={ e.Days } selected?={ e.Selected }>{ d.Tr(e.LabelKey) }</option>
+						}
+					</select>
+				}
+				<div class="modal-action sticky bottom-0 z-10 -mx-1 mt-2 flex-wrap bg-base-100 px-1 py-2">
+					<button type="button" data-dialog-close class={ ButtonClass(ButtonGhost) }>{ d.Tr("common.cancel") }</button>
+					<button type="submit" class={ ButtonClass(ButtonPrimary) }>{ d.Tr("apikey.mint") }</button>
+				</div>
+			</form>
+		}
+	</section>
+}
+
+func apikeyNameHint(d web.LayoutData) string {
+	if d.ActiveOrg == nil {
+		return ""
+	}
+	return d.Tr("apikey.name_hint", "Org", d.ActiveOrg.Name)
+}
+
 templ APIKeysPage(d web.LayoutData, v APIKeysView) {
 	<section>
 		@PageHeader(d, PageHeaderProps{Title: apikeysTitle(d, v), Subtitle: apikeysSubtitle(d, v)})
 		<div id="apikey-minted">
 			if v.Minted != nil {
-				@apikeyMintedBanner(d, v.Minted)
+				@apikeyMintedBanner(d, v.Base, v.Minted)
 			}
 		</div>
 		if v.Personal && len(v.Orgs) == 0 {
 			<div role="note" class="alert alert-soft text-sm">{ d.Tr("pat.no_orgs") }</div>
+		} else if v.CanManage && len(v.Presets) > 0 {
+			@apikeyPresetCreate(d, v)
 		} else if v.CanManage {
 			@apikeyMintForm(d, v)
 		} else {
@@ -445,7 +584,10 @@ func apikeysSubtitle(d web.LayoutData, v APIKeysView) string {
 	case v.OrgLevel:
 		return d.Tr("apikey.org_subtitle")
 	}
-	return d.Tr("apikey.subtitle")
+	if d.ActiveProject == nil {
+		return ""
+	}
+	return d.Tr("apikey.subtitle", "Project", d.ActiveProject.Name)
 }
 
 templ APIKeysLayout(d web.LayoutData, v APIKeysView) {

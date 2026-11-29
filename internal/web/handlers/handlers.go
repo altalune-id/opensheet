@@ -317,12 +317,13 @@ func (d Deps) errorBase(r *http.Request, title string) web.LayoutData {
 
 // ErrorPage renders the error.templ full page with the given status/title/message.
 func (d Deps) ErrorPage(w http.ResponseWriter, r *http.Request, status int, title, msg string, cause ...error) {
-	base := d.errorBase(r, title)
-	view := templates.ErrorView{
-		Status: status, Title: title, Message: msg,
-		RequestID: reqid.FromContext(r.Context()),
-		Code:      ErrorRef(cause...),
-	}
+	d.renderError(w, r, templates.ErrorView{Status: status, Title: title, Message: msg, Code: ErrorRef(cause...)})
+}
+
+func (d Deps) renderError(w http.ResponseWriter, r *http.Request, view templates.ErrorView) {
+	status := view.Status
+	base := d.errorBase(r, view.Title)
+	view.RequestID = reqid.FromContext(r.Context())
 	if web.IsHTMXRequest(r) {
 		RenderStatus(w, r, status, templates.ErrorFragment(base, view))
 		return

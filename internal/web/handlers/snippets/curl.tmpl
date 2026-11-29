@@ -1,0 +1,8 @@
+curl -sS{{if ne .Method "GET"}} -X {{.Method}}{{end}} {{shq .URL}}
+{{- if .Auth}} \
+  -H {{if .Key}}{{shq (print "Authorization: Bearer " .Key)}}{{else}}"Authorization: Bearer $OPENSHEET_API_KEY"{{end}}
+{{- end}}
+{{- if .Body}} \
+  -H 'Content-Type: application/json' \
+  -d {{shq .Body}}
+{{- end}}

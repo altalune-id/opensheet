@@ -1,0 +1,17 @@
+{{- if .Auth -}}
+const res = await fetch({{lit .URL}}, {
+  method: {{lit .Method}},
+  headers: {
+    Authorization: {{if .Key}}{{lit (print "Bearer " .Key)}}{{else}}`Bearer ${process.env.OPENSHEET_API_KEY}`{{end}},
+{{- if .Body}}
+    "Content-Type": "application/json",
+{{- end}}
+  },
+{{- if .Body}}
+  body: {{lit .Body}},
+{{- end}}
+});
+{{- else -}}
+const res = await fetch({{lit .URL}});
+{{- end}}
+console.log(res.status, await res.json());
