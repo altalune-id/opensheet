@@ -49,7 +49,7 @@ func (h *OpensheetOverviewHandler) GetOverview(w http.ResponseWriter, r *http.Re
 		return
 	}
 	Render(w, sc.req, templates.ProjectOverviewLayout(
-		h.LayoutForProject(sc.req, "Overview · "+sc.project.Name, sc.org.Slug, sc.project, "overview"),
+		h.LayoutForProject(sc.req, "Overview", sc.org.Slug, sc.project, "overview"),
 		templates.ProjectOverviewView{
 			OrgSlug:      sc.org.Slug,
 			ProjectID:    sc.project.ID.String(),

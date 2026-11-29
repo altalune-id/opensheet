@@ -1,9 +1,6 @@
 package templates
 
-import (
-	"altalune.id/opensheet/internal/web"
-	"altalune.id/opensheet/internal/web/icons"
-)
+import "altalune.id/opensheet/internal/web"
 
 type TodosView struct {
 	OrgSlug string
@@ -17,9 +14,9 @@ type TodosView struct {
 
 // TodoList is the HTMX-swappable list section — POST to /todos targets #todo-list.
 templ TodoList(d web.LayoutData, items []TodoRow) {
-	<ul id="todo-list" class="mt-6 divide-y divide-border/50 rounded-lg border border-border bg-card shadow-sm">
+	<ul id="todo-list" class="list min-w-0 rounded-box border border-base-300 bg-base-100">
 		if len(items) == 0 {
-			<li class="px-4 py-8 text-center text-sm text-muted-foreground">{ d.Tr("todos.empty") }</li>
+			<li class="px-4 py-8 text-center text-sm text-base-content/70">{ d.Tr("todos.empty") }</li>
 		}
 		for _, t := range items {
 			@TodoRowFragment(d, t)
@@ -28,11 +25,11 @@ templ TodoList(d web.LayoutData, items []TodoRow) {
 }
 
 templ TodosPage(d web.LayoutData, v TodosView) {
-	<section>
-		<header class="flex items-baseline justify-between border-b border-border pb-4">
-			<div>
-				<h1 class="text-2xl font-semibold text-foreground">{ d.Tr("nav.todos") }</h1>
-				<p class="mt-1 text-sm text-muted-foreground">{ v.ProjectName }</p>
+	<section class="flex min-w-0 flex-col gap-6">
+		<header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+			<div class="min-w-0 flex-[1_1_12rem]">
+				<h1 class="flex min-h-11 items-center text-xl font-semibold lg:min-h-8">{ d.Tr("nav.todos") }</h1>
+				<p class="mt-1 text-sm text-base-content/70">{ v.ProjectName }</p>
 			</div>
 			<form
 				method="post"
@@ -46,10 +43,7 @@ templ TodosPage(d web.LayoutData, v TodosView) {
 				hx-status:5xx="target:#hx-error swap:innerHTML"
 				class="inline"
 			>
-				<button type="submit" class="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-					@icons.Icon("trash-2", "h-4 w-4")
-					<span>{ d.Tr("todos.clear_completed") }</span>
-				</button>
+				@AppButton(ButtonProps{Type: "submit", Kind: ButtonGhost, Label: d.Tr("todos.clear_completed"), Icon: "trash-2"})
 			</form>
 		</header>
 		if v.Error != "" {
@@ -66,18 +60,17 @@ templ TodosPage(d web.LayoutData, v TodosView) {
 			hx-status:4xx="target:#hx-error swap:innerHTML"
 			hx-status:5xx="target:#hx-error swap:innerHTML"
 			data-reset-on-success
-			class="mt-6 flex gap-2"
+			class="flex min-w-0 gap-2"
 		>
 			<input
 				name="title"
 				type="text"
 				required
+				aria-label={ d.Tr("todos.placeholder") }
 				placeholder={ d.Tr("todos.placeholder") }
-				class="flex-1 rounded-md border border-border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1"
+				class="input min-w-0 flex-1 lg:input-sm"
 			/>
-			<button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2">
-				{ d.Tr("todos.add") }
-			</button>
+			@AppButton(ButtonProps{Type: "submit", Label: d.Tr("todos.add")})
 		</form>
 		@TodoList(d, v.Items)
 	</section>

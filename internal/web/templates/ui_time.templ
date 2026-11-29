@@ -1,0 +1,18 @@
+package templates
+
+import (
+	"time"
+
+	"altalune.id/opensheet/internal/web"
+)
+
+// Time renders t as a time element with a relative label and an absolute title.
+templ Time(d web.LayoutData, t time.Time) {
+	{{ rel, abs := web.FormatTime(t, d.Translator, time.Now()) }}
+	<time datetime={ t.UTC().Format(time.RFC3339) } title={ abs }>{ rel }</time>
+}
+
+// LocalTime renders an RFC 3339 timestamp that localtime.js rewrites in the browser's timezone.
+templ LocalTime(rfc3339 string) {
+	<time datetime={ rfc3339 } data-local>{ rfc3339 }</time>
+}

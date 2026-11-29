@@ -28,7 +28,7 @@ func (h *HomeHandler) Register(mux web.Mux) {
 	mux.HandleFunc("GET /orgs/{org}", h.GetOverview)
 }
 
-// GetRoot sends the bare root to the session's last-used org, the only thing that hint is still for.
+// GetRoot sends the bare root to the last project the caller can still reach, else the session's last-used org.
 func (h *HomeHandler) GetRoot(w http.ResponseWriter, r *http.Request) {
 	p, _, ok := h.LoadSession(r)
 	if !ok || p.UserID == uuid.Nil {
@@ -50,6 +50,9 @@ func (h *HomeHandler) landingPath(r *http.Request, p session.Principal) string {
 	if len(orgs) == 0 {
 		return "/orgs/new"
 	}
+	if o, pr := h.lastProject(r.Context(), p, orgs); pr != nil {
+		return projectPath(o.Slug, pr.Slug, "/overview")
+	}
 	for _, o := range orgs {
 		if o.ID == p.ActiveOrgID {
 			return "/orgs/" + o.Slug
@@ -67,26 +70,37 @@ func (h *HomeHandler) GetOverview(w http.ResponseWriter, r *http.Request) {
 	p, sid, o, r := sc.principal, sc.sid, sc.org, sc.req
 	h.remember(r, sid, p, o.ID)
 
+	view := h.dashboardView(r, p, o)
+	l := h.LayoutForOrg(r, "Overview", o.Slug, "overview")
+	if r.URL.Query().Get("saved") == "name" {
+		l.Flash = &web.FlashMessage{Kind: web.FlashOK, Message: l.Tr("org.name_saved")}
+	}
+	Render(w, r, templates.DashboardLayout(l, view))
+}
+
+//i18n:use org.name_saved
+
+func (d Deps) dashboardView(r *http.Request, p session.Principal, o *org.Org) templates.DashboardView {
 	view := templates.DashboardView{
 		OrgSlug:      o.Slug,
 		OrgName:      o.Name,
 		ActiveProjID: p.ActiveProjectID.String(),
 	}
-	if orgs, err := h.Orgs.List(r.Context(), p.UserID); err == nil {
+	if orgs, err := d.Orgs.List(r.Context(), p.UserID); err == nil {
 		for _, x := range orgs {
 			view.Orgs = append(view.Orgs, templates.OrgSummary{ID: x.ID.String(), Slug: x.Slug, Name: x.Name, System: x.System})
 		}
 	}
-	if h.Projects != nil {
-		projects, err := h.Projects.List(r.Context(), o.ID)
+	if d.Projects != nil {
+		projects, err := d.Projects.List(r.Context(), o.ID)
 		if err != nil {
-			h.LogErr("home: list projects", err)
+			d.LogErr("home: list projects", err)
 		}
 		for _, pr := range projects {
 			view.Projects = append(view.Projects, templates.ProjectSummary{ID: pr.ID.String(), Slug: pr.Slug, Name: pr.Name, System: pr.System})
 		}
 	}
-	Render(w, r, templates.DashboardLayout(h.LayoutForOrg(r, "Overview · "+o.Name, o.Slug, "overview"), view))
+	return view
 }
 
 func (h *HomeHandler) remember(r *http.Request, sid string, p session.Principal, orgID uuid.UUID) {

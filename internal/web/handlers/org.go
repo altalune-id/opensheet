@@ -112,10 +112,16 @@ func (h *OrgHandler) PostRename(w http.ResponseWriter, r *http.Request) {
 			h.ErrorPage(w, r, http.StatusConflict, "Rename not allowed", "This organization is system-protected.", err)
 			return
 		}
+		if org.IsInvalidNameError(err) {
+			view := h.dashboardView(r, sc.principal, o)
+			view.RenameValue, view.RenameInvalid = name, true
+			RenderStatus(w, r, http.StatusUnprocessableEntity, templates.DashboardLayout(h.LayoutForOrg(r, "Overview", o.Slug, "overview"), view))
+			return
+		}
 		h.ErrorPage(w, r, http.StatusBadRequest, "Rename failed", err.Error())
 		return
 	}
-	http.Redirect(w, r, ResolveReturnTo(h.Cfg.HTTP.BasePath, "/orgs/"+o.Slug+"/members"), http.StatusSeeOther) //nolint:gosec // G710: destination sanitized via ResolveReturnTo → SanitizeReturnTo
+	http.Redirect(w, r, web.Path(h.Cfg.HTTP.BasePath, "/orgs/"+o.Slug+"?saved=name"), http.StatusSeeOther)
 }
 
 // GetShow renders /orgs/{slug} — the members view.
@@ -138,7 +144,7 @@ func (h *OrgHandler) renderMembers(w http.ResponseWriter, sc OrgScope, status in
 	p, o, r := sc.principal, sc.org, sc.req
 	profiles, err := h.Orgs.ListMemberProfiles(r.Context(), o.ID)
 	if authz.IsDeniedError(err) {
-		Render(w, r, templates.MembersLayout(h.LayoutForOrg(r, o.Name, o.Slug, "members"), templates.MembersView{OrgSlug: o.Slug, OrgName: o.Name, CannotView: true}))
+		Render(w, r, templates.MembersLayout(h.LayoutForOrg(r, "Members", o.Slug, "members"), templates.MembersView{OrgSlug: o.Slug, OrgName: o.Name, CannotView: true}))
 		return
 	}
 	if err != nil {
@@ -190,7 +196,7 @@ func (h *OrgHandler) renderMembers(w http.ResponseWriter, sc OrgScope, status in
 			}
 		}
 	}
-	RenderStatus(w, r, status, templates.MembersLayout(h.LayoutForOrg(r, o.Name, o.Slug, "members"), view))
+	RenderStatus(w, r, status, templates.MembersLayout(h.LayoutForOrg(r, "Members", o.Slug, "members"), view))
 }
 
 //i18n:use members.access_role_denied

@@ -193,7 +193,7 @@ func (h *GoogleConnectHandler) GetPicker(w http.ResponseWriter, r *http.Request)
 	widenCSP(w.Header(), googlePickerCSP())
 	w.Header().Set("Cache-Control", "no-store")
 	Render(w, sc.req, templates.GooglePickerLayout(
-		h.LayoutForProject(sc.req, "Pick a spreadsheet · "+sc.project.Name, sc.org.Slug, sc.project, "spreadsheets"),
+		h.LayoutForProject(sc.req, "Pick a spreadsheet", sc.org.Slug, sc.project, "spreadsheets"),
 		templates.GooglePickerView{
 			ProjectSlug:  sc.project.Slug,
 			APIKey:       h.Cfg.Google.Picker.APIKey,

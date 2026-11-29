@@ -52,6 +52,10 @@ func (h *AuthHandler) resolveActiveTenant(ctx context.Context, p session.Princip
 		}
 		return p
 	}
+	if o, pr := h.lastProject(ctx, p, orgs); pr != nil {
+		p.ActiveOrgID, p.ActiveProjectID = o.ID, pr.ID
+		return p
+	}
 	if p.ActiveOrgID == [16]byte{} {
 		p.ActiveOrgID = orgs[0].ID
 	}
@@ -125,10 +129,13 @@ func (h *AuthHandler) GetLogin(w http.ResponseWriter, r *http.Request) {
 	if h.AltAuth != nil {
 		lastEmail = h.lastUser(r)
 	}
+	terms, privacy := h.legalURLs()
 	Render(w, r, templates.LoginLayout(h.Base(r, "Sign in"), templates.LoginView{
-		ReturnTo:  SanitizeReturnTo(r.URL.Query().Get("return_to")),
-		LastEmail: lastEmail,
-		LocalAuth: h.localAuthEnabled(r.Context()),
+		ReturnTo:   SanitizeReturnTo(r.URL.Query().Get("return_to")),
+		LastEmail:  lastEmail,
+		LocalAuth:  h.localAuthEnabled(r.Context()),
+		TermsURL:   terms,
+		PrivacyURL: privacy,
 	}))
 }
 
@@ -138,9 +145,12 @@ func (h *AuthHandler) GetAdminLogin(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, ResolveReturnTo(h.Cfg.HTTP.BasePath, ""), http.StatusSeeOther)
 		return
 	}
+	terms, privacy := h.legalURLs()
 	Render(w, r, templates.LoginLayout(h.Base(r, "Admin sign-in"), templates.LoginView{
 		AdminForce: true,
 		LocalAuth:  h.localAuthEnabled(r.Context()),
+		TermsURL:   terms,
+		PrivacyURL: privacy,
 	}))
 }
 
@@ -161,11 +171,14 @@ func (h *AuthHandler) PostLogin(w http.ResponseWriter, r *http.Request) {
 			h.LogErr("web auth: local login", err)
 			msg = "Sign-in failed."
 		}
+		terms, privacy := h.legalURLs()
 		Render(w, r, templates.LoginLayout(h.Base(r, "Sign in"), templates.LoginView{
 			Error:      msg,
 			AdminForce: admin,
 			ReturnTo:   SanitizeReturnTo(r.PostForm.Get("return_to")),
 			LocalAuth:  h.localAuthEnabled(r.Context()),
+			TermsURL:   terms,
+			PrivacyURL: privacy,
 		}))
 		return
 	}
@@ -269,7 +282,7 @@ func isNotInvitedApp(err error) bool {
 }
 
 func (h *AuthHandler) renderNotInvited(w http.ResponseWriter, r *http.Request) {
-	base := h.Base(r, "Not invited")
+	base := h.errorBase(r, "Not invited")
 	tr := base.Translator
 	title := "You haven't been invited"
 	body := "This deployment is invite-only. Please contact an administrator to request an invitation."
@@ -289,6 +302,7 @@ func (h *AuthHandler) PostLogout(w http.ResponseWriter, r *http.Request) {
 		idToken = p.IDToken
 	}
 	h.ClearSession(w, r)
+	web.ClearCookie(w, web.ThemeCookieName, h.Cfg.HTTP.BasePath, h.SecureCookie(r))
 	if h.Cfg.OIDC.EndSessionOnLogout && h.AltAuth != nil && idToken != "" {
 		endURL, err := h.AltAuth.EndSessionURL(r.Context(), idToken, h.postLogoutRedirectURL(), "")
 		if err != nil {

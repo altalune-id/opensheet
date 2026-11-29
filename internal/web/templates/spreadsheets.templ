@@ -1,6 +1,8 @@
 package templates
 
 import (
+	"strconv"
+
 	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/web"
 	"altalune.id/opensheet/internal/web/icons"
@@ -61,6 +63,7 @@ type BulkTabRow struct {
 	SlugField   string
 	Slug        string
 	SheetID     string
+	SheetURL    string
 	Published   bool
 	Created     bool
 	SlugEmpty   bool
@@ -84,7 +87,7 @@ type BulkPublishView struct {
 }
 
 templ SpreadsheetSection(d web.LayoutData, v SpreadsheetsView) {
-	<section id="spreadsheets-section">
+	<section id="spreadsheets-section" class="flex min-w-0 flex-col gap-6">
 		if v.NoAccess != nil {
 			<div data-error="spreadsheets">
 				@NoAccessCallout(d, *v.NoAccess, false, v.ErrorCode)
@@ -95,11 +98,31 @@ templ SpreadsheetSection(d web.LayoutData, v SpreadsheetsView) {
 			</div>
 		}
 		if len(v.Credentials) == 0 {
-			<div class="mt-6 rounded-lg border border-dashed border-border bg-card p-8 text-center">
-				<p class="text-sm text-muted-foreground">{ d.Tr("spreadsheets.needs_credential") }</p>
-				<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/credentials")) } class="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">{ d.Tr("nav.credentials") }</a>
+			<div data-empty="spreadsheets">
+				@EmptyState(d, EmptyStateProps{Icon: "shield", Title: d.Tr("spreadsheets.needs_credential"), CTA: &ButtonProps{Label: d.Tr("nav.credentials"), Href: d.ProjectPath(v.ProjectSlug, "/credentials")}})
 			</div>
 		} else {
+			if len(v.PickCredentials) > 0 {
+				<form
+					method="get"
+					action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets/pick")) }
+					data-pick-form
+					class="card min-w-0 border border-base-300 bg-base-100"
+				>
+					<div class="card-body flex-row flex-wrap items-end gap-3 p-4 sm:p-6">
+						<div class="min-w-0 flex-[1_1_14rem]">
+							@FormField(d, FieldProps{ID: "spreadsheet-pick-credential", Label: d.Tr("nav.credentials"), Required: true}) {
+								<select name="credential_id" class="select w-full lg:select-sm" { InputAttrs(FieldProps{ID: "spreadsheet-pick-credential", Required: true})... }>
+									for _, c := range v.PickCredentials {
+										<option value={ c.Value } selected?={ c.Value == v.CredentialID }>{ c.Label }</option>
+									}
+								</select>
+							}
+						</div>
+						@AppButton(ButtonProps{Type: "submit", Label: d.Tr("spreadsheets.pick_from_drive"), Icon: "file-spreadsheet"})
+					</div>
+				</form>
+			}
 			<form
 				method="post"
 				action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets")) }
@@ -110,79 +133,60 @@ templ SpreadsheetSection(d web.LayoutData, v SpreadsheetsView) {
 				hx-status:5xx="target:#hx-error swap:innerHTML"
 				hx-target="#spreadsheets-section"
 				hx-swap="outerHTML"
-				class="mt-6 rounded-lg border border-border bg-card p-4 shadow-sm"
+				class="card min-w-0 border border-base-300 bg-base-100"
 			>
-				<h2 class="text-sm font-semibold text-foreground">{ d.Tr("spreadsheets.register_heading") }</h2>
-				<p class="mt-1 text-xs text-muted-foreground">{ d.Tr("spreadsheets.register_subtitle") }</p>
-				<div class="mt-4 grid gap-4 sm:grid-cols-3">
-					<div class="sm:col-span-2">
-						<label for="spreadsheet-file" class="block text-sm font-medium text-foreground/90">{ d.Tr("spreadsheets.file_id") }</label>
-						<input id="spreadsheet-file" name="google_file_id" type="text" required value={ v.GoogleFileID } placeholder={ d.Tr("spreadsheets.file_id_placeholder") } class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-xs text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"/>
-						<p class="mt-1.5 text-xs text-muted-foreground">{ d.Tr("spreadsheets.file_id_hint") }</p>
-					</div>
+				<div class="card-body min-w-0 gap-4 p-4 sm:p-6">
 					<div>
-						<label for="spreadsheet-credential" class="block text-sm font-medium text-foreground/90">{ d.Tr("nav.credentials") }</label>
-						<select id="spreadsheet-credential" name="credential_id" required class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring">
-							for _, c := range v.Credentials {
-								<option value={ c.Value } selected?={ c.Value == v.CredentialID }>{ c.Label }</option>
-							}
-						</select>
+						<h2 class="card-title text-base">{ d.Tr("spreadsheets.register_heading") }</h2>
+						<p class="mt-1 text-sm text-base-content/70">{ d.Tr("spreadsheets.register_subtitle") }</p>
 					</div>
-				</div>
-				<div class="mt-4">
-					<label for="spreadsheet-title" class="block text-sm font-medium text-foreground/90">{ d.Tr("spreadsheets.title_label") }</label>
-					<input id="spreadsheet-title" name="title" type="text" value={ v.Title } placeholder={ d.Tr("spreadsheets.title_placeholder") } class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"/>
-				</div>
-				<div class="mt-4 flex items-center gap-3">
-					<button type="submit" class="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">
-						@icons.Icon("plus", "h-4 w-4")
-						<span>{ d.Tr("spreadsheets.register_submit") }</span>
-					</button>
+					<div class="grid min-w-0 gap-4 sm:grid-cols-3">
+						<div class="min-w-0 sm:col-span-2">
+							@FormField(d, FieldProps{ID: "spreadsheet-file", Label: d.Tr("spreadsheets.file_id"), Help: d.Tr("spreadsheets.file_id_hint"), Required: true}) {
+								<input name="google_file_id" type="text" dir="ltr" value={ v.GoogleFileID } placeholder={ d.Tr("spreadsheets.file_id_placeholder") } class={ InputClass() + " font-mono" } { InputAttrs(FieldProps{ID: "spreadsheet-file", Help: d.Tr("spreadsheets.file_id_hint"), Required: true})... }/>
+							}
+						</div>
+						@FormField(d, FieldProps{ID: "spreadsheet-credential", Label: d.Tr("nav.credentials"), Required: true}) {
+							<select name="credential_id" class="select w-full lg:select-sm" { InputAttrs(FieldProps{ID: "spreadsheet-credential", Required: true})... }>
+								for _, c := range v.Credentials {
+									<option value={ c.Value } selected?={ c.Value == v.CredentialID }>{ c.Label }</option>
+								}
+							</select>
+						}
+					</div>
+					@FormField(d, FieldProps{ID: "spreadsheet-title", Label: d.Tr("spreadsheets.title_label")}) {
+						<input id="spreadsheet-title" name="title" type="text" value={ v.Title } placeholder={ d.Tr("spreadsheets.title_placeholder") } class={ InputClass() }/>
+					}
+					<div>
+						@AppButton(ButtonProps{Type: "submit", Kind: registerKind(v), Label: d.Tr("spreadsheets.register_submit"), Icon: "plus"})
+					</div>
 				</div>
 			</form>
-			if len(v.PickCredentials) > 0 {
-				<form
-					method="get"
-					action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets/pick")) }
-					data-pick-form
-					class="mt-4 flex flex-wrap items-end gap-3 rounded-lg border border-border bg-card p-4 shadow-sm"
-				>
-					<div class="min-w-0 flex-1">
-						<label for="spreadsheet-pick-credential" class="block text-sm font-medium text-foreground/90">{ d.Tr("nav.credentials") }</label>
-						<select id="spreadsheet-pick-credential" name="credential_id" required class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring">
-							for _, c := range v.PickCredentials {
-								<option value={ c.Value } selected?={ c.Value == v.CredentialID }>{ c.Label }</option>
-							}
-						</select>
-					</div>
-					<button type="submit" class="inline-flex items-center gap-2 rounded-md border border-border bg-background px-3 py-2 text-sm font-medium text-foreground shadow-sm hover:bg-muted">
-						@icons.Icon("file-spreadsheet", "h-4 w-4")
-						<span>{ d.Tr("spreadsheets.pick_from_drive") }</span>
-					</button>
-				</form>
-			}
 		}
-		if len(v.Rows) == 0 {
-			<div data-empty="spreadsheets" class="mt-6 rounded-lg border border-dashed border-border bg-card p-8 text-center">
-				<p class="text-sm text-muted-foreground">{ d.Tr("spreadsheets.empty") }</p>
+		if len(v.Rows) == 0 && len(v.Credentials) > 0 {
+			<div data-empty="spreadsheets" class="card border border-dashed border-base-300 bg-base-100">
+				<div class="card-body items-center gap-2 p-8 text-center">
+					@icons.Icon("file-spreadsheet", "size-8 text-base-content/70")
+					<p class="text-sm text-base-content/70">{ d.Tr("spreadsheets.empty") }</p>
+				</div>
 			</div>
-		} else {
-			<ul class="mt-6 divide-y divide-border/50 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+		} else if len(v.Rows) > 0 {
+			<ul class="list min-w-0 rounded-box border border-base-300 bg-base-100">
 				for _, s := range v.Rows {
 					<li>
-						<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+s.ID)) } class="group flex items-center gap-3 px-4 py-3 hover:bg-muted/60">
-							<span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-background text-muted-foreground group-hover:text-foreground">
-								@icons.Icon("file-spreadsheet", "h-4 w-4")
+						<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+s.ID)) } class="group flex min-w-0 items-center gap-3 px-4 py-3 transition hover:bg-base-200">
+							<span class="grid size-9 shrink-0 place-items-center rounded-field border border-base-300 bg-base-200 text-base-content/70 group-hover:text-base-content">
+								@icons.Icon("file-spreadsheet", "size-4")
 							</span>
 							<span class="min-w-0 flex-1">
-								<span class="truncate text-sm font-medium text-foreground">{ s.Title }</span>
-								<span class="mt-0.5 block truncate font-mono text-xs text-muted-foreground">{ s.GoogleFileID }</span>
+								<span class="block truncate text-sm font-medium" title={ s.Title }>{ s.Title }</span>
+								<span class="mt-0.5 block truncate font-mono text-xs text-base-content/70" dir="ltr">{ s.GoogleFileID }</span>
 							</span>
 							if s.Writable {
-								<span data-spreadsheet-writable-badge class="inline-flex shrink-0 items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300">{ d.Tr("spreadsheets.writable_badge") }</span>
+								<span data-spreadsheet-writable-badge class={ badgeClass(ToneWarning) }>{ d.Tr("spreadsheets.writable_badge") }</span>
 							}
-							<span class="hidden shrink-0 text-xs text-muted-foreground sm:block">{ s.CredentialName }</span>
-							@icons.Icon("chevron-right", "h-4 w-4 shrink-0 text-muted-foreground/50")
+							<span class="hidden max-w-40 shrink-0 truncate text-xs text-base-content/70 sm:block">{ s.CredentialName }</span>
+							@icons.Icon("chevron-right", "size-4 shrink-0 text-base-content/50 rtl:rotate-180")
 						</a>
 					</li>
 				}
@@ -191,12 +195,16 @@ templ SpreadsheetSection(d web.LayoutData, v SpreadsheetsView) {
 	</section>
 }
 
+func registerKind(v SpreadsheetsView) ButtonKind {
+	if len(v.PickCredentials) > 0 {
+		return ButtonSecondary
+	}
+	return ButtonPrimary
+}
+
 templ SpreadsheetsPage(d web.LayoutData, v SpreadsheetsView) {
 	<div>
-		<header class="border-b border-border pb-4">
-			<h1 class="text-2xl font-semibold text-foreground">{ d.Tr("nav.spreadsheets") }</h1>
-			<p class="mt-1 text-sm text-muted-foreground">{ d.Tr("spreadsheets.subtitle") }</p>
-		</header>
+		@PageHeader(d, PageHeaderProps{Title: d.Tr("nav.spreadsheets"), Subtitle: d.Tr("spreadsheets.subtitle")})
 		@SpreadsheetSection(d, v)
 	</div>
 }
@@ -206,12 +214,17 @@ templ SpreadsheetsLayout(d web.LayoutData, v SpreadsheetsView) {
 }
 
 templ SpreadsheetPage(d web.LayoutData, v SpreadsheetView) {
-	<div class="mx-auto max-w-2xl">
-		<header class="border-b border-border pb-4">
-			<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets")) } class="text-xs text-muted-foreground hover:text-foreground">{ "← " + d.Tr("nav.spreadsheets") }</a>
-			<h1 class="mt-2 text-2xl font-semibold text-foreground">{ v.Title }</h1>
-			<p class="mt-1 font-mono text-xs text-muted-foreground">{ v.GoogleFileID }</p>
-		</header>
+	<div class="mx-auto flex max-w-4xl min-w-0 flex-col gap-6">
+		<div>
+			<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets")) } class="link link-hover inline-flex min-h-11 items-center gap-1 text-xs text-base-content/70 lg:min-h-6">
+				@icons.Icon("chevron-right", "size-3.5 rotate-180 rtl:rotate-0")
+				{ d.Tr("nav.spreadsheets") }
+			</a>
+			<header class="mt-1">
+				<h1 class="text-xl font-semibold text-balance break-words">{ v.Title }</h1>
+				<p class="mt-1 font-mono text-xs break-all text-base-content/70" dir="ltr">{ v.GoogleFileID }</p>
+			</header>
+		</div>
 		if v.Added {
 			@spreadsheetNotice("spreadsheet-added", d.Tr("spreadsheets.added_notice"))
 		} else if v.Restored {
@@ -222,38 +235,26 @@ templ SpreadsheetPage(d web.LayoutData, v SpreadsheetView) {
 				@ErrorBanner(d, v.Error, v.ErrorCode)
 			</div>
 		}
-		<form method="post" action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+v.ID)) } class="mt-6 space-y-4 rounded-lg border border-border bg-card p-4 shadow-sm">
-			<div>
-				<label for="spreadsheet-edit-title" class="block text-sm font-medium text-foreground/90">{ d.Tr("spreadsheets.title_label") }</label>
-				<input id="spreadsheet-edit-title" name="title" type="text" value={ v.Title } class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"/>
-			</div>
-			<div>
-				<label for="spreadsheet-edit-credential" class="block text-sm font-medium text-foreground/90">{ d.Tr("nav.credentials") }</label>
-				<select id="spreadsheet-edit-credential" name="credential_id" class="mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring">
-					for _, c := range v.Credentials {
-						<option value={ c.Value } selected?={ c.Value == v.CredentialID }>{ c.Label }</option>
+		<form method="post" action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+v.ID)) } class="card min-w-0 border border-base-300 bg-base-100">
+			<div class="card-body min-w-0 gap-4 p-4 sm:p-6">
+				<div class="grid min-w-0 gap-4 sm:grid-cols-2">
+					@FormField(d, FieldProps{ID: "spreadsheet-edit-title", Label: d.Tr("spreadsheets.title_label")}) {
+						<input id="spreadsheet-edit-title" name="title" type="text" value={ v.Title } class={ InputClass() }/>
 					}
-				</select>
+					@FormField(d, FieldProps{ID: "spreadsheet-edit-credential", Label: d.Tr("nav.credentials")}) {
+						<select id="spreadsheet-edit-credential" name="credential_id" class="select w-full lg:select-sm">
+							for _, c := range v.Credentials {
+								<option value={ c.Value } selected?={ c.Value == v.CredentialID }>{ c.Label }</option>
+							}
+						</select>
+					}
+				</div>
+				@spreadsheetWritableField(d, v.Writable)
+				<div>
+					@AppButton(ButtonProps{Type: "submit", Label: d.Tr("common.save")})
+				</div>
 			</div>
-			@spreadsheetWritableField(d, v.Writable)
-			<button type="submit" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">{ d.Tr("common.save") }</button>
 		</form>
-		<div class="mt-6 rounded-lg border border-border bg-card p-4 shadow-sm">
-			<h2 class="text-sm font-semibold text-foreground">{ d.Tr("spreadsheets.tabs_heading") }</h2>
-			<p class="mt-1 text-xs text-muted-foreground">{ d.Tr("spreadsheets.tabs_subtitle") }</p>
-			<div
-				id="spreadsheet-tabs"
-				hx-get={ d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+v.ID+"/tabs") }
-				hx-nonce={ d.Nonce }
-				hx-status:4xx="target:#hx-error swap:innerHTML"
-				hx-status:5xx="target:#hx-error swap:innerHTML"
-				hx-trigger="load"
-				hx-swap="innerHTML"
-				class="mt-3 text-sm text-muted-foreground"
-			>
-				{ d.Tr("common.loading") }
-			</div>
-		</div>
 		<div
 			id="spreadsheet-bulk-publish"
 			hx-get={ d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+v.ID+"/publish") }
@@ -262,13 +263,28 @@ templ SpreadsheetPage(d web.LayoutData, v SpreadsheetView) {
 			hx-status:5xx="target:#hx-error swap:innerHTML"
 			hx-trigger="load"
 			hx-swap="outerHTML"
-			class="mt-6 rounded-lg border border-border bg-card p-4 text-sm text-muted-foreground shadow-sm"
+			class="card border border-base-300 bg-base-100 p-4 text-sm text-base-content/70"
 		>
 			{ d.Tr("common.loading") }
 		</div>
-		<form method="post" action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+v.ID+"/delete")) } class="mt-6">
+		@Card(CardProps{Title: d.Tr("spreadsheets.tabs_heading"), Description: d.Tr("spreadsheets.tabs_subtitle")}) {
+			<div
+				id="spreadsheet-tabs"
+				hx-get={ d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+v.ID+"/tabs") }
+				hx-nonce={ d.Nonce }
+				hx-status:4xx="target:#hx-error swap:innerHTML"
+				hx-status:5xx="target:#hx-error swap:innerHTML"
+				hx-trigger="load"
+				hx-swap="innerHTML"
+				class="text-sm text-base-content/70"
+			>
+				{ d.Tr("common.loading") }
+			</div>
+		}
+		<script src={ d.Static("bulkselect.js") } nonce={ d.Nonce } defer></script>
+		<form method="post" action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+v.ID+"/delete")) }>
 			<button type="submit" class={ dangerButton }>
-				@icons.Icon("trash-2", "h-4 w-4")
+				@icons.Icon("trash-2", "size-4 shrink-0")
 				<span>{ d.Tr("spreadsheets.delete") }</span>
 			</button>
 		</form>
@@ -276,15 +292,15 @@ templ SpreadsheetPage(d web.LayoutData, v SpreadsheetView) {
 }
 
 templ spreadsheetNotice(marker, msg string) {
-	<p data-notice={ marker } class="mt-6 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200">
-		@icons.Icon("check", "mr-1.5 inline h-4 w-4 align-text-bottom")
-		{ msg }
+	<p data-notice={ marker } role="status" class="alert alert-soft alert-success items-start text-sm">
+		@icons.Icon("check", "mt-0.5 size-4 shrink-0")
+		<span>{ msg }</span>
 	</p>
 }
 
 // NoAccessCallout tells the person how to let OpenSheet open a file Google refused; lost marks a file that was readable before.
 templ NoAccessCallout(d web.LayoutData, v NoAccessView, lost bool, code string) {
-	<div data-no-access={ v.Kind } class="mt-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200">
+	<div data-no-access={ v.Kind } role="alert" class="alert alert-soft alert-warning flex-col items-start gap-1 text-sm">
 		<p class="font-medium">
 			if lost {
 				{ d.Tr("spreadsheets.tabs_no_access_title") }
@@ -293,15 +309,15 @@ templ NoAccessCallout(d web.LayoutData, v NoAccessView, lost bool, code string) 
 			}
 		</p>
 		if v.PickURL != "" {
-			<p class="mt-1">
+			<p>
 				if lost {
 					{ d.Tr("spreadsheets.tabs_no_access_google") }
 				} else {
 					{ d.Tr("spreadsheets.no_access_google") }
 				}
 			</p>
-			<a href={ templ.SafeURL(v.PickURL) } class="mt-3 inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">
-				@icons.Icon("file-spreadsheet", "h-4 w-4")
+			<a href={ templ.SafeURL(v.PickURL) } class={ ButtonClass(ButtonPrimary) + " mt-2" }>
+				@icons.Icon("file-spreadsheet", "size-4 shrink-0")
 				if lost {
 					<span>{ d.Tr("spreadsheets.pick_again") }</span>
 				} else {
@@ -309,9 +325,9 @@ templ NoAccessCallout(d web.LayoutData, v NoAccessView, lost bool, code string) 
 				}
 			</a>
 		} else if v.Kind == "google_oauth" {
-			<p class="mt-1">{ d.Tr("spreadsheets.ask_connector", "Email", v.Email) }</p>
+			<p>{ d.Tr("spreadsheets.ask_connector", "Email", v.Email) }</p>
 		} else {
-			<p class="mt-1">
+			<p>
 				if lost {
 					{ d.Tr("spreadsheets.tabs_no_access_sa", "Email", v.Email) }
 				} else {
@@ -320,7 +336,7 @@ templ NoAccessCallout(d web.LayoutData, v NoAccessView, lost bool, code string) 
 			</p>
 		}
 		if code != "" {
-			<p class="mt-2 text-xs text-amber-900/70 dark:text-amber-200/70">
+			<p class="mt-1 text-xs opacity-80">
 				{ d.Tr("error.code") }
 				<code class="select-all font-mono">{ code }</code>
 			</p>
@@ -330,18 +346,18 @@ templ NoAccessCallout(d web.LayoutData, v NoAccessView, lost bool, code string) 
 
 // SECURITY: the flag is enforced on the server; this checkbox only carries the operator's intent.
 templ spreadsheetWritableField(d web.LayoutData, writable bool) {
-	<fieldset>
-		<label class={ "flex items-start gap-2 text-sm text-foreground", templ.KV("opacity-60", !writable && !heldIn(d, authz.SpreadsheetsEnableWrites)) }>
+	<fieldset class="fieldset min-w-0 py-0">
+		<label class={ "flex cursor-pointer items-start gap-2 text-sm", templ.KV("opacity-60", !writable && !heldIn(d, authz.SpreadsheetsEnableWrites)) }>
 			<input data-spreadsheet-writable type="checkbox" name="writable" value="1" checked?={ writable } disabled?={ !writable && !heldIn(d, authz.SpreadsheetsEnableWrites) } if !writable && !heldIn(d, authz.SpreadsheetsEnableWrites) {
 				aria-describedby="spreadsheet-writes-reason"
-			} class="mt-0.5 size-4 shrink-0"/>
+			} class="checkbox checkbox-sm mt-0.5 shrink-0"/>
 			<span>
 				{ d.Tr("spreadsheets.writable") }
-				<span class="mt-0.5 block text-xs text-muted-foreground">{ d.Tr("spreadsheets.writable_hint") }</span>
+				<span class="mt-0.5 block text-xs text-base-content/70">{ d.Tr("spreadsheets.writable_hint") }</span>
 			</span>
 		</label>
 		if !writable && !heldIn(d, authz.SpreadsheetsEnableWrites) {
-			<p id="spreadsheet-writes-reason" class="mt-1 text-xs text-muted-foreground">{ d.Tr("writes.managers_only") }</p>
+			<p id="spreadsheet-writes-reason" class="text-xs text-base-content/70">{ d.Tr("writes.managers_only") }</p>
 		}
 	</fieldset>
 }
@@ -361,11 +377,11 @@ templ SpreadsheetTabs(d web.LayoutData, tabs []string, failure, code string, noA
 			@ErrorBanner(d, failure, code)
 		</div>
 	} else if len(tabs) == 0 {
-		<p class="text-sm text-muted-foreground">{ d.Tr("spreadsheets.tabs_empty") }</p>
+		<p class="text-sm text-base-content/70">{ d.Tr("spreadsheets.tabs_empty") }</p>
 	} else {
-		<ul class="flex flex-wrap gap-2">
+		<ul class="flex min-w-0 flex-wrap gap-2">
 			for _, t := range tabs {
-				<li class="rounded-full border border-border bg-background px-2.5 py-1 font-mono text-xs text-foreground">{ t }</li>
+				<li class="badge badge-outline h-auto max-w-full py-1 font-mono text-xs break-all">{ t }</li>
 			}
 		</ul>
 	}
@@ -373,105 +389,154 @@ templ SpreadsheetTabs(d web.LayoutData, tabs []string, failure, code string, noA
 
 // SpreadsheetBulkPublish is the HTMX panel that publishes several of a document's tabs in one action.
 templ SpreadsheetBulkPublish(d web.LayoutData, v BulkPublishView) {
-	<section id="spreadsheet-bulk-publish" class="mt-6 rounded-lg border border-border bg-card p-4 shadow-sm">
-		<h2 class="text-sm font-semibold text-foreground">{ d.Tr("spreadsheets.bulk_heading") }</h2>
-		<p class="mt-1 text-xs text-muted-foreground">{ d.Tr("spreadsheets.bulk_subtitle") }</p>
-		if v.Notice != "" {
-			<p data-notice="bulk" class="mt-3 text-xs text-red-600 dark:text-red-400">{ v.Notice }</p>
-		}
-		if v.NoneSelected {
-			<p data-notice="bulk-none-selected" class="mt-3 text-xs text-red-600 dark:text-red-400">{ d.Tr("spreadsheets.bulk_none_selected") }</p>
-		}
-		<form
-			method="post"
-			action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+v.SpreadsheetID+"/publish")) }
-			hx-post={ d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+v.SpreadsheetID+"/publish") }
-			hx-nonce={ d.Nonce }
-			hx-disable="find button, find input"
-			hx-status:4xx="target:#hx-error swap:innerHTML"
-			hx-status:5xx="target:#hx-error swap:innerHTML"
-			hx-target="#spreadsheet-bulk-publish"
-			hx-swap="outerHTML"
-			class="mt-4"
-		>
-			if v.Unavailable != "" {
-				<p data-notice="bulk-tabs-unavailable" class="text-xs text-amber-700 dark:text-amber-400">{ d.Tr("spreadsheets.bulk_tabs_unavailable") }</p>
-				if v.NoAccess != nil {
-					@NoAccessCallout(d, *v.NoAccess, true, v.UnavailableCode)
-				} else {
-					@ErrorBanner(d, v.Unavailable, v.UnavailableCode)
-				}
-				<div class="mt-3 grid gap-3 sm:grid-cols-2">
-					<div>
-						<label for="bulk-manual-tab" class="block text-sm font-medium text-foreground/90">{ d.Tr("sheets.tab") }</label>
-						<input id="bulk-manual-tab" name="tab_name" type="text" value={ v.Manual.Tab } placeholder={ d.Tr("sheets.tab_placeholder") } class={ bulkInput }/>
-					</div>
-					<div>
-						<label for="bulk-manual-slug" class="block text-sm font-medium text-foreground/90">{ d.Tr("common.slug") }</label>
-						<input id="bulk-manual-slug" name="slug" type="text" value={ v.Manual.Slug } placeholder={ d.Tr("sheets.slug_placeholder") } class={ bulkInput }/>
-						if v.Manual.SlugEmpty {
-							<p data-outcome="failed" class={ bulkFailure }>{ d.Tr("spreadsheets.bulk_slug_empty") }</p>
-						}
-						if v.Manual.Failure != "" {
-							<p data-outcome="failed" class={ bulkFailure }>
-								{ v.Manual.Failure }
-								if v.Manual.FailureCode != "" {
-									<span class="ml-1 font-mono">{ "(" + v.Manual.FailureCode + ")" }</span>
-								}
-							</p>
-						}
-						if v.Manual.Created {
-							<p data-outcome="published" class="mt-1.5 text-xs text-muted-foreground">{ d.Tr("spreadsheets.bulk_published") }</p>
-						}
-					</div>
-				</div>
-			} else if len(v.Rows) == 0 {
-				<p class="text-xs text-muted-foreground">{ d.Tr("spreadsheets.tabs_empty") }</p>
-			} else {
-				<ul class="divide-y divide-border/50 overflow-hidden rounded-md border border-border">
-					for _, row := range v.Rows {
-						<li class="flex flex-wrap items-center gap-3 px-3 py-2">
-							<input type="checkbox" name="tab" value={ row.TabValue } disabled?={ row.Published } class="size-4"/>
-							<span class="min-w-0 flex-1 truncate font-mono text-xs text-foreground">{ row.Tab }</span>
-							if row.Published {
-								<span class="text-xs text-muted-foreground">
-									if row.Created {
-										{ d.Tr("spreadsheets.bulk_published") }
-									} else {
-										{ d.Tr("spreadsheets.bulk_already") }
-									}
-								</span>
-								if row.SheetID != "" {
-									<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets/"+row.SheetID)) } class="text-xs text-muted-foreground underline hover:text-foreground">{ d.Tr("common.open") }</a>
-								}
-							} else {
-								<input type="text" name={ row.SlugField } value={ row.Slug } placeholder={ d.Tr("sheets.slug_placeholder") } class="w-48 rounded-md border border-border bg-background px-2.5 py-1.5 font-mono text-xs text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"/>
-								if row.SlugEmpty {
-									<span data-outcome="failed" class="text-xs text-red-600 dark:text-red-400">{ d.Tr("spreadsheets.bulk_slug_empty") }</span>
-								}
-								if row.Failure != "" {
-									<span data-outcome="failed" class="text-xs text-red-600 dark:text-red-400">{ row.Failure }</span>
-								}
-							}
-						</li>
-					}
-				</ul>
-			}
-			@visibilityFields(d, v.Public)
-			<div class="mt-4 sm:max-w-xs">
-				<label for="bulk-ttl" class="block text-sm font-medium text-foreground/90">{ d.Tr("sheets.cache_ttl") }</label>
-				<input id="bulk-ttl" name="cache_ttl" type="number" min="0" max="86400" step="1" value={ v.CacheTTL } class={ bulkInput }/>
-				<p class="mt-1.5 text-xs text-muted-foreground">{ d.Tr("sheets.cache_ttl_hint") }</p>
+	<section id="spreadsheet-bulk-publish" class="card min-w-0 border border-base-300 bg-base-100">
+		<div class="card-body min-w-0 gap-4 p-4 sm:p-6">
+			<div>
+				<h2 class="card-title text-base">{ d.Tr("spreadsheets.bulk_heading") }</h2>
+				<p class="mt-1 text-sm text-base-content/70">{ d.Tr("spreadsheets.bulk_subtitle") }</p>
 			</div>
-			<button type="submit" class="mt-4 inline-flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">
-				@icons.Icon("plus", "h-4 w-4")
-				<span>{ d.Tr("spreadsheets.bulk_submit") }</span>
-			</button>
-		</form>
+			if v.Notice != "" {
+				<p data-notice="bulk" role="alert" class="text-sm text-error">{ v.Notice }</p>
+			}
+			if v.NoneSelected {
+				<p data-notice="bulk-none-selected" role="alert" class="text-sm text-error">{ d.Tr("spreadsheets.bulk_none_selected") }</p>
+			}
+			<form
+				method="post"
+				action={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+v.SpreadsheetID+"/publish")) }
+				hx-post={ d.ProjectPath(v.ProjectSlug, "/spreadsheets/"+v.SpreadsheetID+"/publish") }
+				hx-nonce={ d.Nonce }
+				hx-disable="find button, find input"
+				hx-status:4xx="target:#hx-error swap:innerHTML"
+				hx-status:5xx="target:#hx-error swap:innerHTML"
+				hx-target="#spreadsheet-bulk-publish"
+				hx-swap="outerHTML"
+				data-bulk-form
+				class="flex min-w-0 flex-col gap-4"
+			>
+				if v.Unavailable != "" {
+					<p data-notice="bulk-tabs-unavailable" class="text-sm text-warning">{ d.Tr("spreadsheets.bulk_tabs_unavailable") }</p>
+					if v.NoAccess != nil {
+						@NoAccessCallout(d, *v.NoAccess, true, v.UnavailableCode)
+					} else {
+						@ErrorBanner(d, v.Unavailable, v.UnavailableCode)
+					}
+					<div class="grid min-w-0 gap-4 sm:grid-cols-2">
+						@FormField(d, FieldProps{ID: "bulk-manual-tab", Label: d.Tr("sheets.tab")}) {
+							<input id="bulk-manual-tab" name="tab_name" type="text" value={ v.Manual.Tab } placeholder={ d.Tr("sheets.tab_placeholder") } class={ InputClass() }/>
+						}
+						<div class="min-w-0">
+							@FormField(d, FieldProps{ID: "bulk-manual-slug", Label: d.Tr("common.slug")}) {
+								<input id="bulk-manual-slug" name="slug" type="text" dir="ltr" value={ v.Manual.Slug } placeholder={ d.Tr("sheets.slug_placeholder") } class={ InputClass() + " font-mono" }/>
+							}
+							if v.Manual.SlugEmpty {
+								<p data-outcome="failed" class={ bulkFailure }>{ d.Tr("spreadsheets.bulk_slug_empty") }</p>
+							}
+							if v.Manual.Failure != "" {
+								<p data-outcome="failed" class={ bulkFailure }>
+									{ v.Manual.Failure }
+									if v.Manual.FailureCode != "" {
+										<span class="ms-1 font-mono">{ "(" + v.Manual.FailureCode + ")" }</span>
+									}
+								</p>
+							}
+							if v.Manual.Created {
+								<p data-outcome="published" class="mt-1.5 text-xs text-success">{ d.Tr("spreadsheets.bulk_published") }</p>
+							}
+						</div>
+					</div>
+				} else if len(v.Rows) == 0 {
+					<p class="text-sm text-base-content/70">{ d.Tr("spreadsheets.tabs_empty") }</p>
+				} else {
+					if pub := bulkRows(v.Rows, true); len(pub) > 0 {
+						<div class="flex min-w-0 flex-col gap-2">
+							@bulkGroupHeading(d.Tr("spreadsheets.bulk_published"), len(pub))
+							<ul class="list min-w-0 rounded-box border border-base-300" data-bulk-group="published">
+								for _, row := range pub {
+									<li class="list-row min-w-0 items-center gap-3 px-4 py-2">
+										<span class="inline-grid size-5 place-items-center text-success">
+											@icons.Icon("check", "size-4")
+											<span class="sr-only">{ d.Tr("spreadsheets.bulk_published") }</span>
+										</span>
+										<div class="list-col-grow grid min-w-0 items-center gap-x-4 gap-y-0.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+											<span class="flex min-w-0 items-center gap-2">
+												<span class="truncate text-sm font-medium" title={ row.Tab }>{ row.Tab }</span>
+												if row.Created {
+													@Badge(ToneSuccess, d.Tr("spreadsheets.bulk_published"))
+												}
+											</span>
+											if row.SheetURL != "" {
+												<code class="block truncate font-mono text-xs text-base-content/70" dir="ltr" title={ row.SheetURL }>{ row.SheetURL }</code>
+											}
+										</div>
+										if row.SheetID != "" {
+											<a href={ templ.SafeURL(d.ProjectPath(v.ProjectSlug, "/sheets/"+row.SheetID)) } class={ ButtonClass(ButtonGhost) + " min-w-20" }>{ d.Tr("common.open") }</a>
+										}
+									</li>
+								}
+							</ul>
+						</div>
+					}
+					if un := bulkRows(v.Rows, false); len(un) > 0 {
+						<div class="flex min-w-0 flex-col gap-2">
+							@bulkGroupHeading(d.Tr("spreadsheets.bulk_not_published"), len(un))
+							<div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-box border border-base-300 bg-base-200 px-4 py-2">
+								<label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm lg:min-h-8">
+									<input type="checkbox" data-bulk-select-all class="checkbox checkbox-sm"/>
+									<span>{ d.Tr("spreadsheets.bulk_select_all") }</span>
+								</label>
+							</div>
+							<ul class="list min-w-0 rounded-box border border-base-300" data-bulk-group="unpublished">
+								for _, row := range un {
+									<li class="list-row min-w-0 items-center gap-3 px-4 py-2 has-checked:bg-primary/5">
+										<input type="checkbox" name="tab" value={ row.TabValue } class="checkbox checkbox-sm" aria-label={ row.Tab }/>
+										<div class="list-col-grow grid min-w-0 items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+											<span class="truncate text-sm font-medium" title={ row.Tab }>{ row.Tab }</span>
+											<div class="min-w-0">
+												<input type="text" name={ row.SlugField } value={ row.Slug } dir="ltr" aria-label={ d.Tr("common.slug") + ": " + row.Tab } placeholder={ d.Tr("sheets.slug_placeholder") } class="input input-sm w-full max-w-60 font-mono max-lg:input-md"/>
+												if row.SlugEmpty {
+													<p data-outcome="failed" class={ bulkFailure }>{ d.Tr("spreadsheets.bulk_slug_empty") }</p>
+												}
+												if row.Failure != "" {
+													<p data-outcome="failed" class={ bulkFailure }>{ row.Failure }</p>
+												}
+											</div>
+										</div>
+									</li>
+								}
+							</ul>
+						</div>
+					}
+				}
+				@visibilityFields(d, v.Public)
+				<div class="sm:max-w-xs">
+					@FormField(d, FieldProps{ID: "bulk-ttl", Label: d.Tr("sheets.cache_ttl"), Help: d.Tr("sheets.cache_ttl_hint")}) {
+						<input name="cache_ttl" type="number" min="0" max="86400" step="1" value={ v.CacheTTL } class={ InputClass() } { InputAttrs(FieldProps{ID: "bulk-ttl", Help: d.Tr("sheets.cache_ttl_hint")})... }/>
+					}
+				</div>
+				<div>
+					@AppButton(ButtonProps{Type: "submit", Label: d.Tr("spreadsheets.bulk_submit"), Icon: "plus"})
+				</div>
+			</form>
+		</div>
 	</section>
 }
 
-const (
-	bulkInput   = "mt-1.5 block w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring"
-	bulkFailure = "mt-1.5 text-xs text-red-600 dark:text-red-400"
-)
+templ bulkGroupHeading(title string, n int) {
+	<h3 class="flex items-baseline gap-2 text-sm font-semibold">
+		{ title }
+		<span class="font-normal text-base-content/70 tabular-nums">{ strconv.Itoa(n) }</span>
+	</h3>
+}
+
+func bulkRows(rows []BulkTabRow, published bool) []BulkTabRow {
+	var out []BulkTabRow
+	for _, r := range rows {
+		if r.Published == published {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+const bulkFailure = "mt-1 text-xs text-error"

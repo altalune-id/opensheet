@@ -54,73 +54,61 @@ type MembersView struct {
 
 templ MembersPage(d web.LayoutData, v MembersView) {
 	<section>
-		<header class="flex items-baseline justify-between border-b border-border pb-4">
-			<div>
-				<h1 class="text-2xl font-semibold text-foreground">{ d.Tr("members.title") }</h1>
-				<p class="mt-1 text-sm text-muted-foreground">{ d.Tr("members.subtitle") }</p>
-			</div>
-			if v.CanManage {
-				<a href={ templ.SafeURL(d.Href("/orgs/" + v.OrgSlug + "/invites")) } class="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">
-					@icons.Icon("user-plus", "h-4 w-4")
-					<span>{ d.Tr("members.invite_button") }</span>
-				</a>
+		@PageHeader(d, PageHeaderProps{Title: d.Tr("members.title"), Subtitle: d.Tr("members.subtitle"), Actions: membersActions(d, v)})
+		<div class="mb-4 flex flex-col gap-3 empty:hidden">
+			if v.CannotView {
+				<div role="note" class="alert alert-soft text-sm">{ d.Tr("members.view_denied") }</div>
 			}
-		</header>
-		if v.CannotView {
-			<p class="mt-6 rounded-md border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">{ d.Tr("members.view_denied") }</p>
-		}
-		if !v.CanManage && !v.CannotView {
-			<p class="mt-6 rounded-md border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">{ d.Tr("members.read_only") }</p>
-		}
-		if v.RoleUpdated {
-			<p data-notice="role-updated" class="mt-6 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200">
-				@icons.Icon("check", "mr-1.5 inline h-4 w-4 align-text-bottom")
-				{ d.Tr("members.role_updated") }
-			</p>
-		}
-		if v.AccessUpdated {
-			<p data-notice="access-updated" class="mt-6 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200">
-				@icons.Icon("check", "mr-1.5 inline h-4 w-4 align-text-bottom")
-				{ d.Tr("members.access_updated") }
-			</p>
-		}
-		if v.Error != "" {
-			@ErrorBanner(d, v.Error, v.ErrorCode)
-		}
+			if !v.CanManage && !v.CannotView {
+				<div role="note" class="alert alert-soft text-sm">{ d.Tr("members.read_only") }</div>
+			}
+			if v.RoleUpdated {
+				<p data-notice="role-updated" role="status" class="alert alert-soft alert-success text-sm">
+					@icons.Icon("check", "size-4 shrink-0")
+					<span>{ d.Tr("members.role_updated") }</span>
+				</p>
+			}
+			if v.AccessUpdated {
+				<p data-notice="access-updated" role="status" class="alert alert-soft alert-success text-sm">
+					@icons.Icon("check", "size-4 shrink-0")
+					<span>{ d.Tr("members.access_updated") }</span>
+				</p>
+			}
+			if v.Error != "" {
+				@ErrorBanner(d, v.Error, v.ErrorCode)
+			}
+		</div>
 		if !v.CannotView {
-			<ul class="mt-6 divide-y divide-border/50 overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+			<ul class="list rounded-box border border-base-300 bg-base-100">
 				if len(v.Members) == 0 {
-					<li class="px-4 py-6 text-center text-sm text-muted-foreground">{ d.Tr("members.empty") }</li>
+					<li class="px-4 py-6 text-center text-sm text-base-content/70">{ d.Tr("members.empty") }</li>
 				}
 				for _, m := range v.Members {
-					<li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-						<div class="min-w-0">
-							<p class="flex items-center gap-2 truncate text-sm font-medium text-foreground">
-								<span class="truncate">
-									if m.Name != "" {
-										{ m.Name }
-									} else {
-										{ m.Email }
+					<li class="group/access flex flex-wrap items-start justify-between gap-3 px-4 py-3">
+						<div class="flex min-w-0 flex-1 basis-full items-start gap-3 sm:basis-auto">
+							@Avatar(memberLabel(m), "size-8 text-xs")
+							<div class="min-w-0">
+								<p class="flex min-w-0 items-center gap-2 text-sm font-medium">
+									<span class="truncate" title={ memberLabel(m) }>{ memberLabel(m) }</span>
+									if m.IsSelf {
+										@Badge(ToneNeutral, d.Tr("members.you"))
 									}
-								</span>
-								if m.IsSelf {
-									<span class="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">{ d.Tr("members.you") }</span>
-								}
-							</p>
-							<p class="truncate text-xs text-muted-foreground">
-								{ m.Email } · { memberRowRole(d, m) } · <span data-access>{ memberAccess(d, v, m) }</span>
-								if m.System {
-									<span class="ml-2 inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/25">{ d.Tr("common.system") }</span>
-								}
-							</p>
+									if m.System {
+										@Badge(ToneWarning, d.Tr("common.system"))
+									}
+								</p>
+								<p class="truncate text-xs text-base-content/70" title={ m.Email }>
+									<span dir="ltr">{ m.Email }</span> · { memberRowRole(d, m) } · <span data-access>{ memberAccess(d, v, m) }</span>
+								</p>
+							</div>
 						</div>
 						if v.CanManage && (m.RoleEditable || m.LastOwner || m.Removable || m.Grant != nil) {
-							<div class="group/access flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+							<div class="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
 								if m.LastOwner {
-									<select disabled aria-label={ d.Tr("members.role_for", "Name", memberLabel(m)) } aria-describedby={ "last-owner-" + m.UserID } class="cursor-not-allowed rounded-md border border-border bg-card px-2 py-1 text-sm text-muted-foreground opacity-60 shadow-sm">
+									<select disabled aria-label={ d.Tr("members.role_for", "Name", memberLabel(m)) } aria-describedby={ "last-owner-" + m.UserID } class="select w-auto cursor-not-allowed lg:select-sm">
 										<option>{ d.Tr("members.role_owner") }</option>
 									</select>
-									<p id={ "last-owner-" + m.UserID } class="basis-full text-start text-xs text-muted-foreground sm:text-end">
+									<p id={ "last-owner-" + m.UserID } class="basis-full text-start text-xs text-base-content/70 sm:text-end">
 										if v.ViewerIsOwner {
 											{ d.Tr("authz.last_owner", "Org", v.OrgName) }
 										} else {
@@ -132,21 +120,25 @@ templ MembersPage(d web.LayoutData, v MembersView) {
 								}
 								if m.Removable {
 									<form method="post" action={ templ.SafeURL(d.Href("/orgs/" + v.OrgSlug + "/members/" + m.UserID + "/remove")) } class="inline">
-										<button type="submit" aria-label={ "Remove " + m.Email } class="rounded p-1.5 text-muted-foreground/70 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400">
-											@icons.Icon("trash-2", "h-4 w-4")
-										</button>
+										@AppButton(ButtonProps{Kind: ButtonIcon, Type: "submit", Icon: "trash-2", Attrs: templ.Attributes{"aria-label": d.Tr("members.remove_named", "Email", m.Email)}})
 									</form>
 								}
-								if m.Grant != nil {
-									@memberAccessForm(d, v, m)
-								}
 							</div>
+							if m.Grant != nil {
+								@memberAccessForm(d, v, m)
+							}
 						}
 					</li>
 				}
 			</ul>
 		}
 	</section>
+}
+
+templ membersActions(d web.LayoutData, v MembersView) {
+	if v.CanManage {
+		@AppButton(ButtonProps{Label: d.Tr("members.invite_button"), Icon: "user-plus", Href: d.Href("/orgs/" + v.OrgSlug + "/invites")})
+	}
 }
 
 func memberLabel(m MemberRow) string {
@@ -185,8 +177,8 @@ func memberRowRole(d web.LayoutData, m MemberRow) string {
 }
 
 templ memberRoleForm(d web.LayoutData, v MembersView, m MemberRow) {
-	<form method="post" action={ templ.SafeURL(d.Href("/orgs/" + v.OrgSlug + "/members/" + m.UserID + "/role")) } class="flex items-center gap-2">
-		<select name="role" required aria-label={ d.Tr("members.role_for", "Name", memberLabel(m)) } class="rounded-md border border-border bg-card px-2 py-1 text-sm text-foreground shadow-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-1">
+	<form method="post" action={ templ.SafeURL(d.Href("/orgs/" + v.OrgSlug + "/members/" + m.UserID + "/role")) } class="join">
+		<select name="role" required aria-label={ d.Tr("members.role_for", "Name", memberLabel(m)) } class="select join-item w-auto lg:select-sm">
 			if !roleListed(v.GrantableRoles, m.RoleValue) {
 				<option value="" selected disabled>{ memberRowRole(d, m) }</option>
 			}
@@ -194,7 +186,7 @@ templ memberRoleForm(d web.LayoutData, v MembersView, m MemberRow) {
 				<option value={ o.Value } selected?={ m.RoleValue == o.Value }>{ roleOptionLabel(d, o) }</option>
 			}
 		</select>
-		<button type="submit" class="rounded-md border border-border bg-card px-2.5 py-1 text-sm font-medium text-foreground shadow-sm hover:bg-muted">{ d.Tr("members.save_role") }</button>
+		<button type="submit" class="btn join-item shrink-0 whitespace-nowrap btn-outline lg:btn-sm">{ d.Tr("members.save_role") }</button>
 	</form>
 }
 
@@ -218,14 +210,19 @@ func memberAccess(d web.LayoutData, v MembersView, m MemberRow) string {
 }
 
 templ memberAccessForm(d web.LayoutData, v MembersView, m MemberRow) {
-	<details open?={ m.AccessOpen } class="basis-full text-sm group-has-[option[value=owner]:checked]/access:hidden">
-		<summary class="cursor-pointer select-none text-end text-xs text-muted-foreground hover:text-foreground">{ memberAccess(d, v, m) }</summary>
-		<form method="post" action={ templ.SafeURL(d.Href("/orgs/" + v.OrgSlug + "/members/" + m.UserID + "/projects")) } aria-label={ d.Tr("members.access_for", "Name", memberLabel(m)) } class="mt-2 space-y-2 rounded-md border border-border p-3">
+	<details open?={ m.AccessOpen } class="group/disc basis-full text-sm group-has-[option[value=owner]:checked]/access:hidden">
+		<summary aria-label={ d.Tr("members.access_for", "Name", memberLabel(m)) } class="ms-auto flex min-h-11 w-fit cursor-pointer list-none items-center gap-1 text-xs text-base-content/70 select-none hover:text-base-content lg:min-h-8 [&::-webkit-details-marker]:hidden">
+			<span>{ memberAccess(d, v, m) }</span>
+			@icons.Icon("chevron-down", "size-4 shrink-0 transition-transform group-open/disc:rotate-180")
+		</summary>
+		<form method="post" action={ templ.SafeURL(d.Href("/orgs/" + v.OrgSlug + "/members/" + m.UserID + "/projects")) } aria-label={ d.Tr("members.access_for", "Name", memberLabel(m)) } class="mt-2 flex flex-col gap-3 rounded-box border border-base-300 bg-base-200 p-3">
 			@ProjectGrantFields(memberGrantCopy(d), *m.Grant, "")
-			<button type="submit" class="rounded-md border border-border bg-card px-2.5 py-1 text-sm font-medium text-foreground shadow-sm hover:bg-muted">{ d.Tr("members.save_access") }</button>
+			<div>
+				@AppButton(ButtonProps{Kind: ButtonSecondary, Type: "submit", Label: d.Tr("members.save_access")})
+			</div>
 		</form>
 	</details>
-	<p class="hidden basis-full text-end text-xs text-muted-foreground group-has-[option[value=owner]:checked]/access:block">{ d.Tr("members.access_owner") }</p>
+	<p class="hidden basis-full text-end text-xs text-base-content/70 group-has-[option[value=owner]:checked]/access:block">{ d.Tr("members.access_owner") }</p>
 }
 
 // GrantCopy is the text of a project-access fieldset; Empty, when set, replaces the picker in an org with no projects.
@@ -239,24 +236,24 @@ func memberGrantCopy(d web.LayoutData) GrantCopy {
 
 // ProjectGrantFields is the "All projects" / "Only these projects" picker shared by invites, member edit and API keys.
 templ ProjectGrantFields(c GrantCopy, g GrantView, listID string) {
-	<fieldset class="group">
-		<legend class="block text-sm font-medium text-foreground/90">{ c.Legend }</legend>
+	<fieldset class="group fieldset min-w-0 py-0">
+		<legend class="fieldset-legend mb-1 pt-0 text-sm">{ c.Legend }</legend>
 		if len(g.Options) == 0 && c.Empty != "" {
 			<input type="hidden" name="grant" value="all"/>
-			<p class="mt-1 text-xs text-muted-foreground">{ c.Empty }</p>
+			<p class="text-xs text-base-content/70">{ c.Empty }</p>
 		} else {
-			<div class="mt-1.5 flex flex-wrap gap-2">
-				<label class="inline-flex cursor-pointer items-center gap-2 rounded-full border border-border px-3 py-1 text-sm text-foreground/90 hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-primary/10">
-					<input type="radio" name="grant" value="all" checked?={ g.All } class="h-3.5 w-3.5"/>
+			<div class="flex flex-wrap gap-2">
+				<label class="badge badge-outline h-auto min-h-11 cursor-pointer gap-2 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
+					<input type="radio" name="grant" value="all" checked?={ g.All } class="radio radio-xs radio-primary"/>
 					<span>{ c.All }</span>
 				</label>
-				<label class="inline-flex cursor-pointer items-center gap-2 rounded-full border border-border px-3 py-1 text-sm text-foreground/90 hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-primary/10">
-					<input type="radio" name="grant" value="selected" checked?={ !g.All } class="h-3.5 w-3.5"/>
+				<label class="badge badge-outline h-auto min-h-11 cursor-pointer gap-2 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
+					<input type="radio" name="grant" value="selected" checked?={ !g.All } class="radio radio-xs radio-primary"/>
 					<span>{ c.Some }</span>
 				</label>
 			</div>
 			@ProjectGrantList(listID, g.Options)
-			<p class="mt-1 text-xs text-muted-foreground group-has-[input[value=all]:checked]:hidden">{ c.Hint }</p>
+			<p class="text-xs text-base-content/70 group-has-[input[value=all]:checked]:hidden">{ c.Hint }</p>
 		}
 	</fieldset>
 }
@@ -267,12 +264,12 @@ templ ProjectGrantList(id string, options []GrantOption) {
 		if id != "" {
 			id={ id }
 		}
-		class="mt-2 flex flex-wrap gap-2 group-has-[input[value=all]:checked]:hidden"
+		class="mt-1 flex flex-wrap gap-2 group-has-[input[value=all]:checked]:hidden"
 	>
 		for _, o := range options {
-			<label class="inline-flex min-w-0 cursor-pointer items-center gap-2 rounded-full border border-border px-3 py-1 text-sm text-foreground/90 hover:bg-muted has-[:checked]:border-primary has-[:checked]:bg-primary/10">
-				<input type="checkbox" name="project_ids" value={ o.ID } checked?={ o.Checked } class="h-3.5 w-3.5 shrink-0 rounded border-border"/>
-				<span class="max-w-[14rem] truncate">{ o.Name }</span>
+			<label class="badge badge-outline h-auto min-h-11 max-w-full min-w-0 cursor-pointer gap-2 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
+				<input type="checkbox" name="project_ids" value={ o.ID } checked?={ o.Checked } class="checkbox checkbox-xs shrink-0"/>
+				<span class="max-w-56 truncate" title={ o.Name }>{ o.Name }</span>
 			</label>
 		}
 	</div>

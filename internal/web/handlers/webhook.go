@@ -70,7 +70,7 @@ func (h *WebhookHandler) GetWebhooks(w http.ResponseWriter, r *http.Request) {
 		Limit:       webhook.MaxEndpointsPerProject,
 		Guide:       webhookGuide(len(rows) == 0),
 	}
-	Render(w, sc.req, templates.WebhooksLayout(h.layout(sc, "Webhooks · "+sc.project.Name), v))
+	Render(w, sc.req, templates.WebhooksLayout(h.layout(sc, "Webhooks"), v))
 }
 
 // GetWebhookNew renders the empty endpoint form.
@@ -363,7 +363,7 @@ func (h *WebhookHandler) writeDetail(w http.ResponseWriter, sc ProjectScope, e *
 		Render(w, sc.req, templates.WebhookDetailPage(h.ProjectFragmentBase(sc), v))
 		return
 	}
-	Render(w, sc.req, templates.WebhookDetailLayout(h.layout(sc, "Webhook · "+sc.project.Name), v))
+	Render(w, sc.req, templates.WebhookDetailLayout(h.layout(sc, "Webhook"), v))
 }
 
 func (h *WebhookHandler) writeNewForm(w http.ResponseWriter, sc ProjectScope, form templates.WebhookFormView, werr templates.WebhookError) {
@@ -372,7 +372,7 @@ func (h *WebhookHandler) writeNewForm(w http.ResponseWriter, sc ProjectScope, fo
 		Render(w, sc.req, templates.WebhookNewPage(h.ProjectFragmentBase(sc), form))
 		return
 	}
-	Render(w, sc.req, templates.WebhookNewLayout(h.layout(sc, "New webhook · "+sc.project.Name), form))
+	Render(w, sc.req, templates.WebhookNewLayout(h.layout(sc, "New webhook"), form))
 }
 
 func (h *WebhookHandler) writeDeliveries(w http.ResponseWriter, sc ProjectScope, e *webhook.Endpoint, notice templates.WebhookNotice, werr templates.WebhookError) {

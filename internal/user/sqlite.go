@@ -33,6 +33,10 @@ type sqliteUserRow struct {
 	IDPSubject      sql.NullString `alias:"users.idp_subject"`
 	PasswordHash    string         `alias:"users.password_hash"`
 	Locale          string         `alias:"users.locale"`
+	Theme           string         `alias:"users.theme"`
+	ColorMode       string         `alias:"users.color_mode"`
+	TipsSeen        string         `alias:"users.tips_seen"`
+	LastProjectID   sql.NullString `alias:"users.last_project_id"`
 	TermsAcceptedAt sql.NullString `alias:"users.terms_accepted_at"`
 	CreatedAt       string         `alias:"users.created_at"`
 }
@@ -55,7 +59,15 @@ func (r *sqliteUserRow) toUser() (*User, error) {
 		PasswordHash: r.PasswordHash,
 		IsAdmin:      r.IsAdmin == 1,
 		Locale:       r.Locale,
+		Theme:        r.Theme,
+		ColorMode:    r.ColorMode,
+		TipsSeen:     parseTipsSeen(r.TipsSeen),
 		CreatedAt:    created,
+	}
+	if r.LastProjectID.Valid {
+		if u.LastProjectID, err = uuid.Parse(r.LastProjectID.String); err != nil {
+			return nil, fmt.Errorf("user.sqlite: parse last_project_id: %w", err)
+		}
 	}
 	u.Source = sourceFrom(u.IsAdmin, u.IDPIssuer != "", u.PasswordHash != "")
 	if r.TermsAcceptedAt.Valid && r.TermsAcceptedAt.String != "" {
@@ -72,6 +84,7 @@ func (s *sqliteStore) userSelectCols() []sqlite.Projection {
 	return []sqlite.Projection{
 		s.table.ID, s.table.Email, s.table.Name, s.table.IsAdmin,
 		s.table.IDPIssuer, s.table.IDPSubject, s.table.PasswordHash, s.table.Locale,
+		s.table.Theme, s.table.ColorMode, s.table.TipsSeen, s.table.LastProjectID,
 		s.table.TermsAcceptedAt, s.table.CreatedAt,
 	}
 }
@@ -219,4 +232,62 @@ func isSQLiteUnique(err error) bool {
 	}
 	msg := err.Error()
 	return strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "constraint failed: UNIQUE")
+}
+
+func (s *sqliteStore) UpdateThemePrefs(ctx context.Context, id uuid.UUID, theme, colorMode string) error {
+	res, err := s.table.UPDATE(s.table.Theme, s.table.ColorMode, s.table.UpdatedAt).
+		SET(sqlite.String(theme), sqlite.String(colorMode), sqlite.String(sqliteent.SQLiteTime(time.Now()))).
+		WHERE(s.table.ID.EQ(sqlite.String(id.String()))).
+		ExecContext(ctx, s.db)
+	if err != nil {
+		return fmt.Errorf("user.sqlite.UpdateThemePrefs: %w", err)
+	}
+	if n, raErr := res.RowsAffected(); raErr == nil && n == 0 {
+		return &NotFoundError{ID: id.String()}
+	}
+	return nil
+}
+
+func (s *sqliteStore) MarkTipsSeen(ctx context.Context, id uuid.UUID, ids []string) ([]string, error) {
+	where := s.table.ID.EQ(sqlite.String(id.String()))
+	for range tipsSeenAttempts {
+		var row struct {
+			TipsSeen string `alias:"users.tips_seen"`
+		}
+		if err := sqlite.SELECT(s.table.TipsSeen).FROM(s.table).WHERE(where).LIMIT(1).QueryContext(ctx, s.db, &row); err != nil {
+			if errors.Is(err, qrm.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
+				return nil, &NotFoundError{ID: id.String()}
+			}
+			return nil, fmt.Errorf("user.sqlite.MarkTipsSeen: %w", err)
+		}
+		merged, raw := mergeTipsSeen(row.TipsSeen, ids)
+		if raw == row.TipsSeen {
+			return merged, nil
+		}
+		res, err := s.table.UPDATE(s.table.TipsSeen, s.table.UpdatedAt).
+			SET(sqlite.String(raw), sqlite.String(sqliteent.SQLiteTime(time.Now()))).
+			WHERE(where.AND(s.table.TipsSeen.EQ(sqlite.String(row.TipsSeen)))).
+			ExecContext(ctx, s.db)
+		if err != nil {
+			return nil, fmt.Errorf("user.sqlite.MarkTipsSeen: %w", err)
+		}
+		if n, err := res.RowsAffected(); err == nil && n == 1 {
+			return merged, nil
+		}
+	}
+	return nil, fmt.Errorf("user.sqlite.MarkTipsSeen: %w", &TipsSeenContendedError{ID: id.String(), Attempts: tipsSeenAttempts})
+}
+
+func (s *sqliteStore) SetLastProject(ctx context.Context, id, projectID uuid.UUID) error {
+	res, err := s.table.UPDATE(s.table.LastProjectID, s.table.UpdatedAt).
+		SET(sqlite.String(projectID.String()), sqlite.String(sqliteent.SQLiteTime(time.Now()))).
+		WHERE(s.table.ID.EQ(sqlite.String(id.String()))).
+		ExecContext(ctx, s.db)
+	if err != nil {
+		return fmt.Errorf("user.sqlite.SetLastProject: %w", err)
+	}
+	if n, raErr := res.RowsAffected(); raErr == nil && n == 0 {
+		return &NotFoundError{ID: id.String()}
+	}
+	return nil
 }

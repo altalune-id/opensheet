@@ -66,6 +66,7 @@ func probeRoutes() []probeRoute {
 		{http.MethodGet, base + "/projects", nil},
 		{http.MethodGet, base + "/projects/new", nil},
 		{http.MethodGet, pbase + "/overview", nil},
+		{http.MethodGet, pbase + "/settings", nil},
 		{http.MethodGet, pbase + "/credentials", nil},
 		{http.MethodGet, pbase + "/spreadsheets", nil},
 		{http.MethodGet, pbase + "/spreadsheets/pick", nil},
@@ -137,6 +138,8 @@ func probeRoutes() []probeRoute {
 		{http.MethodPost, "/onboard/complete", url.Values{}},
 		{http.MethodPost, "/logout", url.Values{}},
 		{http.MethodPost, "/locale", url.Values{"locale": {"en-US"}, "redirect": {"/"}}},
+		{http.MethodPost, "/theme", url.Values{"mode": {"dark"}, "redirect": {"/"}}},
+		{http.MethodPost, "/tips/" + id + "/seen", url.Values{"redirect": {"/"}}},
 	}
 }
 
@@ -543,7 +546,7 @@ func TestOrgSwitcher_PinnedOrgIsNotAlsoOfferedToSwitchTo(t *testing.T) {
 
 func orgSwitcherPanel(t *testing.T, body string) string {
 	t.Helper()
-	i := strings.Index(body, "data-switcher")
+	i := strings.Index(body, `data-org-switcher="rail"`)
 	require.GreaterOrEqual(t, i, 0, "no org switcher rendered")
 	rest := body[i:]
 	open := strings.Index(rest, "</summary>")

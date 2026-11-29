@@ -54,6 +54,10 @@ type Principal struct {
 	Member          Grant `json:"-"`
 	IsAdmin         bool
 	Locale          string
+	Theme           string
+	ColorMode       string
+	TipsSeen        []string
+	LastProjectID   uuid.UUID
 	TermsAcceptedAt time.Time
 	IssuedAt        time.Time
 }

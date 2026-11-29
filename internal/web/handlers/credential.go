@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -44,7 +45,7 @@ func (h *CredentialHandler) GetList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	Render(w, sc.req, templates.CredentialsLayout(
-		h.LayoutForProject(sc.req, "Credentials · "+sc.project.Name, sc.org.Slug, sc.project, "credentials"),
+		h.LayoutForProject(sc.req, "Credentials", sc.org.Slug, sc.project, "credentials"),
 		view,
 	))
 }
@@ -155,7 +156,7 @@ func (h *CredentialHandler) fill(w http.ResponseWriter, sc ProjectScope, view te
 			Name:         c.Name,
 			KindLabel:    kindLabel(c.Kind),
 			Account:      c.GoogleAccountEmail,
-			CreatedAt:    c.CreatedAt.Format("2006-01-02"),
+			CreatedAt:    c.CreatedAt.UTC().Format(time.RFC3339),
 			NeedsReauth:  c.Status == credential.StatusReauthNeeded,
 			CanReconnect: c.Kind == credential.KindGoogleOAuth,
 		})

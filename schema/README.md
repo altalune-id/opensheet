@@ -11,8 +11,8 @@ domain interfaces — SQLite is dev/demo, Postgres is production.
 
 ```
 schema/
-├── migrations/postgres/    # 001_init … 022_membership_projects, VERSION
-├── migrations/sqlite/      # 001_init … 019_membership_projects, VERSION
+├── migrations/postgres/    # 001_init … 023_user_prefs, VERSION
+├── migrations/sqlite/      # 001_init … 020_user_prefs, VERSION
 ├── migrator.go             # goose runner, template rendering, embed FS
 ├── migrator_templatefs.go  # per-boot template-rendered file system
 ├── rls_guard.go            # boot-time BYPASSRLS assertion
@@ -36,6 +36,7 @@ tenant-scoped and appears in `TenantTableSuffixes`.
 ```mermaid
 erDiagram
     users ||--o{ memberships : "belongs to"
+    projects |o--o{ users : "last opened"
     orgs ||--o{ memberships : "has"
     orgs ||--o{ projects : "owns"
     orgs ||--o{ invites : "pending"
@@ -56,6 +57,13 @@ erDiagram
     projects ||--o{ webhook_endpoints : "sends to"
     webhook_endpoints ||--o{ webhook_deliveries : "attempts"
 
+    users {
+        uuid id PK
+        text theme "empty means default"
+        text color_mode "empty means system"
+        text tips_seen "JSON array of tip ids"
+        uuid last_project_id FK "hint only, SET NULL"
+    }
     memberships {
         uuid org_id FK
         uuid user_id FK
@@ -166,7 +174,7 @@ pinned by `TestMigrateUp_DefinerFunctionsAreOwnedByTheMigrationRole`.
 
 Postgres `001`–`005` and `012`–`018`, and SQLite `001`–`003` and `010`–`015`, are the template's,
 content byte-identical to it. They are **never edited, renamed, renumbered or deleted**.
-opensheet's own are Postgres `006`–`011` and `019`–`022`, and SQLite `004`–`009` and `016`–`019`. A new template migration lands
+opensheet's own are Postgres `006`–`011` and `019`–`023`, and SQLite `004`–`009` and `016`–`020`. A new template migration lands
 at opensheet's next free number; a new opensheet migration takes the next free number too.
 
 The template's later edits to Postgres `001_init` and `005_definer_functions` and SQLite
@@ -277,6 +285,10 @@ erDiagram
   grant tables use composite `(org_id, ...)` keys, so a row cannot cross orgs. Postgres replaces
   the two invite functions again to return `all_projects` and `project_ids`. The down drops the
   grant, so every restricted member and invite reaches every project again.
+- `023_user_prefs` (SQLite `020`) gives `users` its console preferences: `theme`, `color_mode`,
+  `tips_seen` and `last_project_id`. All are additive with defaults, so existing users keep
+  today's look. `last_project_id` is a hint the shell checks for reach before use; deleting the
+  project sets it `NULL`, found through a partial index. The down drops the four columns.
 - `sheets.generation` guards the projection: a refresh captures it before fetching and discards
   its write if it moved, and a `PATCH` holds it as a per-sheet write lock.
 

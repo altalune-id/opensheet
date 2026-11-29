@@ -39,6 +39,8 @@ cache:
   maxBytes: 67108864
 
 compliance:
+  # env: OPENSHEET_COMPLIANCE_CONTACT_EMAIL
+  contactEmail: ""
   # env: OPENSHEET_COMPLIANCE_PRIVACY_URL
   privacyURL: ""
   # env: OPENSHEET_COMPLIANCE_REQUIRE_ACCEPTANCE

@@ -60,7 +60,7 @@ func (h *SheetHandler) GetList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	Render(w, sc.req, templates.SheetsLayout(
-		h.LayoutForProject(sc.req, "Sheets · "+sc.project.Name, sc.org.Slug, sc.project, "sheets"),
+		h.LayoutForProject(sc.req, "Sheets", sc.org.Slug, sc.project, "sheets"),
 		view,
 	))
 }
@@ -152,7 +152,7 @@ func (h *SheetHandler) GetShow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	Render(w, sc.req, templates.SheetLayout(
-		h.LayoutForProject(sc.req, sh.Slug+" · "+sc.project.Name, sc.org.Slug, sc.project, "sheets"),
+		h.LayoutForProject(sc.req, sh.Slug, sc.org.Slug, sc.project, "sheets"),
 		h.detail(sc, sh, ""),
 	))
 }
@@ -314,8 +314,8 @@ func (h *SheetHandler) bulkPanel(sc ProjectScope, sp *spreadsheet.Spreadsheet) t
 			SlugField: bulkSlugField(i),
 			Slug:      slugifyTab(tab),
 		}
-		if id, ok := published[tab]; ok {
-			row.Published, row.SheetID = true, id
+		if sh, ok := published[tab]; ok {
+			row.Published, row.SheetID, row.SheetURL = true, sh.ID.String(), h.dataURL(sc, sh)
 		}
 		view.Rows = append(view.Rows, row)
 	}
@@ -375,19 +375,19 @@ func (h *SheetHandler) publishRow(sc ProjectScope, sp *spreadsheet.Spreadsheet, 
 		row.Failure, row.FailureCode = publishMessage(i18n.TranslatorFrom(sc.req.Context()), err), ErrorRef(err)
 		return
 	}
-	row.Published, row.Created, row.SheetID = true, true, sh.ID.String()
+	row.Published, row.Created, row.SheetID, row.SheetURL = true, true, sh.ID.String(), h.dataURL(sc, sh)
 }
 
-func (h *SheetHandler) publishedTabs(sc ProjectScope, sprdID uuid.UUID) map[string]string {
+func (h *SheetHandler) publishedTabs(sc ProjectScope, sprdID uuid.UUID) map[string]*sheet.Sheet {
 	items, err := h.Sheets.List(sc.req.Context())
 	if err != nil {
 		h.LogErr("web sheet: bulk list sheets", err)
 		return nil
 	}
-	out := make(map[string]string, len(items))
+	out := make(map[string]*sheet.Sheet, len(items))
 	for _, sh := range items {
 		if sh.SpreadsheetID == sprdID && sh.Tab != "" {
-			out[sh.Tab] = sh.ID.String()
+			out[sh.Tab] = sh
 		}
 	}
 	return out
@@ -508,7 +508,7 @@ func (h *SheetHandler) renderDetail(w http.ResponseWriter, sc ProjectScope, sh *
 	view := h.detail(sc, sh, failure)
 	view.ErrorCode = ErrorRef(cause)
 	Render(w, sc.req, templates.SheetLayout(
-		h.LayoutForProject(sc.req, sh.Slug+" · "+sc.project.Name, sc.org.Slug, sc.project, "sheets"),
+		h.LayoutForProject(sc.req, sh.Slug, sc.org.Slug, sc.project, "sheets"),
 		view,
 	))
 }

@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/web"
 	"altalune.id/opensheet/internal/web/icons"
 )
@@ -11,6 +12,8 @@ type DashboardView struct {
 	Orgs         []OrgSummary
 	Projects     []ProjectSummary
 	ActiveProjID string
+	RenameValue   string
+	RenameInvalid bool
 }
 
 type OrgSummary struct {
@@ -29,56 +32,82 @@ type ProjectSummary struct {
 
 templ DashboardPage(d web.LayoutData, v DashboardView) {
 	<section>
-		<header class="flex items-baseline justify-between border-b border-border pb-4">
-			<div>
-				<h1 class="text-2xl font-semibold text-foreground">
-					if v.OrgName != "" {
-						{ v.OrgName }
-					} else {
-						{ d.Tr("dashboard.title") }
-					}
-				</h1>
-				<p class="mt-1 text-sm text-muted-foreground">{ d.Tr("dashboard.subtitle") }</p>
-			</div>
-			if canCreateProject(d) {
-				<a href={ templ.SafeURL(d.OrgPath("/projects/new")) } class="inline-flex items-center gap-2 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">
-					@icons.Icon("plus", "h-4 w-4")
-					<span>{ d.Tr("dashboard.new_project") }</span>
-				</a>
-			}
-		</header>
+		@PageHeader(d, PageHeaderProps{Title: dashboardTitle(d, v), Subtitle: d.Tr("dashboard.subtitle"), Actions: dashboardActions(d)})
 		if len(v.Projects) == 0 {
-			<div class="mt-8 rounded-lg border border-dashed border-border bg-card p-8 text-center">
-				<p class="text-sm text-muted-foreground">No projects yet.</p>
-				if canCreateProject(d) {
-					<a href={ templ.SafeURL(d.OrgPath("/projects/new")) } class="mt-4 inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90">Create the first one</a>
-				} else {
-					<p class="mt-2 text-sm text-muted-foreground">{ d.Tr("projects.create_managers_only") }</p>
-				}
+			<div class="card border border-dashed border-base-300 bg-base-100">
+				<div class="card-body items-center gap-2 p-8 text-center">
+					@icons.Icon("folder", "size-8 text-base-content/70")
+					<p class="text-sm text-base-content/70">No projects yet.</p>
+					if canCreateProject(d) {
+						<div class="card-actions mt-2 justify-center">
+							@AppButton(ButtonProps{Label: "Create the first one", Href: d.OrgPath("/projects/new")})
+						</div>
+					} else {
+						<p class="text-sm text-base-content/70">{ d.Tr("projects.create_managers_only") }</p>
+					}
+				</div>
 			</div>
 		} else {
-			<ul class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+			<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 				for _, p := range v.Projects {
 					<li>
-						<a href={ templ.SafeURL(d.ProjectPath(p.Slug, "/overview")) } class="block rounded-lg border border-border bg-card p-4 shadow-sm transition hover:border-muted-foreground/40 hover:shadow-md">
+						<a href={ templ.SafeURL(d.ProjectPath(p.Slug, "/overview")) } class="block rounded-box border border-base-300 bg-base-100 p-4 transition hover:border-primary/40 hover:shadow-md">
 							<div class="flex items-baseline justify-between gap-2">
-								<p class="truncate text-sm font-medium text-foreground">{ p.Name }</p>
+								<p class="truncate text-sm font-medium" title={ p.Name }>{ p.Name }</p>
 								<div class="flex shrink-0 items-center gap-1.5">
 									if p.ID == v.ActiveProjID {
-										<span class="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-foreground/90 ring-1 ring-inset ring-border">{ d.Tr("common.current") }</span>
+										@Badge(ToneNeutral, d.Tr("common.current"))
 									}
 									if p.System {
-										<span class="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/25">{ d.Tr("common.system") }</span>
+										@Badge(ToneWarning, d.Tr("common.system"))
 									}
 								</div>
 							</div>
-							<p class="mt-1 text-xs text-muted-foreground">{ p.Slug }</p>
+							<p class="mt-1 truncate font-mono text-xs text-base-content/70" dir="ltr">{ p.Slug }</p>
 						</a>
 					</li>
 				}
 			</ul>
 		}
+		if canRenameOrg(d) {
+			<div class="mt-6 max-w-3xl">
+				@Card(CardProps{Title: d.Tr("dashboard.rename_title"), Description: d.Tr("dashboard.rename_help")}) {
+					@renameForm(d, d.OrgPath("/rename"), "org-name", orgRenameValue(v), orgRenameError(d, v))
+				}
+			</div>
+		}
 	</section>
+}
+
+func orgRenameValue(v DashboardView) string {
+	if v.RenameInvalid {
+		return v.RenameValue
+	}
+	return v.OrgName
+}
+
+func orgRenameError(d web.LayoutData, v DashboardView) string {
+	if !v.RenameInvalid {
+		return ""
+	}
+	return d.Tr("project_settings.name_error")
+}
+
+func canRenameOrg(d web.LayoutData) bool {
+	return d.ActiveOrg != nil && !d.ActiveOrg.System && heldIn(d, authz.MembersWrite)
+}
+
+func dashboardTitle(d web.LayoutData, v DashboardView) string {
+	if v.OrgName != "" {
+		return v.OrgName
+	}
+	return d.Tr("dashboard.title")
+}
+
+templ dashboardActions(d web.LayoutData) {
+	if canCreateProject(d) {
+		@AppButton(ButtonProps{Label: d.Tr("dashboard.new_project"), Icon: "plus", Href: d.OrgPath("/projects/new")})
+	}
 }
 
 templ DashboardLayout(d web.LayoutData, v DashboardView) {

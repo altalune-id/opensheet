@@ -58,7 +58,7 @@ func (h *TodoHandler) GetOverview(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	Render(w, sc.req, templates.OverviewLayout(
-		h.LayoutForProject(sc.req, "Overview · "+sc.project.Name, sc.org.Slug, sc.project, "overview"),
+		h.LayoutForProject(sc.req, "Overview", sc.org.Slug, sc.project, "overview"),
 		templates.OverviewView{
 			OrgSlug:     sc.org.Slug,
 			ProjectID:   sc.project.ID.String(),
@@ -85,7 +85,7 @@ func (h *TodoHandler) GetTodos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	Render(w, sc.req, templates.TodosLayout(
-		h.LayoutForProject(sc.req, "Todos · "+sc.project.Name, sc.org.Slug, sc.project, "todos"),
+		h.LayoutForProject(sc.req, "Todos", sc.org.Slug, sc.project, "todos"),
 		templates.TodosView{
 			OrgSlug:     sc.org.Slug,
 			ProjectID:   sc.project.ID.String(),

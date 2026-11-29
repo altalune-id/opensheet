@@ -1,0 +1,101 @@
+package templates
+
+import (
+	"altalune.id/opensheet/internal/platform/authz"
+	"altalune.id/opensheet/internal/web"
+)
+
+// ProjectSettingsView backs the project settings page; name, slug and ID come from the active project.
+type ProjectSettingsView struct {
+	System      bool
+	Name        string
+	NameInvalid bool
+}
+
+templ ProjectSettingsPage(d web.LayoutData, v ProjectSettingsView) {
+	<section class="flex max-w-3xl flex-col gap-4">
+		@PageHeader(d, PageHeaderProps{Title: d.Tr("project_settings.title"), Subtitle: d.Tr("project_settings.subtitle")})
+		@Card(CardProps{Title: d.Tr("project_settings.name_title"), Description: d.Tr("project_settings.name_help")}) {
+			switch {
+				case v.System:
+					<p class="text-sm text-base-content/70">{ d.Tr("project_settings.system") }</p>
+				case !heldIn(d, authz.ProjectsWrite):
+					<p class="text-base font-medium break-words">{ settingsProjectName(d) }</p>
+					<p class="mt-2 text-sm text-base-content/70">{ d.Tr("projects.rename_managers_only") }</p>
+				default:
+					@renameForm(d, d.ProjectPath(settingsProjectSlug(d), "/rename"), "project-name", settingsNameValue(d, v), settingsNameError(d, v))
+			}
+		}
+		@Card(CardProps{Title: d.Tr("project_settings.ids_title"), Description: d.Tr("project_settings.ids_help")}) {
+			<dl class="flex flex-col gap-3" dir="ltr">
+				@KeyValue(d.Tr("project_settings.org_slug")) {
+					@CopyValue(d, settingsOrgSlug(d))
+				}
+				@KeyValue(d.Tr("project_settings.project_slug")) {
+					@CopyValue(d, settingsProjectSlug(d))
+				}
+				@KeyValue(d.Tr("project_settings.project_id")) {
+					@CopyValue(d, settingsProjectID(d))
+				}
+			</dl>
+		}
+	</section>
+}
+
+// renameForm posts a single name field to action; slugs never change, so links keep working.
+templ renameForm(d web.LayoutData, action, id, value, errMsg string) {
+	<form method="post" action={ templ.SafeURL(action) } class="flex flex-wrap items-end gap-3" novalidate>
+		<div class="min-w-0 flex-[1_1_16rem]">
+			@FormField(d, FieldProps{ID: id, Label: d.Tr("common.name"), Error: errMsg, Required: true}) {
+				<input name="name" type="text" maxlength="200" value={ value } class={ InputClass() } { InputAttrs(FieldProps{ID: id, Error: errMsg, Required: true})... }/>
+			}
+		</div>
+		@AppButton(ButtonProps{Type: "submit", Label: d.Tr("common.save")})
+	</form>
+}
+
+func settingsNameValue(d web.LayoutData, v ProjectSettingsView) string {
+	if v.NameInvalid {
+		return v.Name
+	}
+	return settingsProjectName(d)
+}
+
+func settingsNameError(d web.LayoutData, v ProjectSettingsView) string {
+	if !v.NameInvalid {
+		return ""
+	}
+	return d.Tr("project_settings.name_error")
+}
+
+func settingsOrgSlug(d web.LayoutData) string {
+	if d.ActiveOrg == nil {
+		return ""
+	}
+	return d.ActiveOrg.Slug
+}
+
+func settingsProjectName(d web.LayoutData) string {
+	if d.ActiveProject == nil {
+		return ""
+	}
+	return d.ActiveProject.Name
+}
+
+func settingsProjectSlug(d web.LayoutData) string {
+	if d.ActiveProject == nil {
+		return ""
+	}
+	return d.ActiveProject.Slug
+}
+
+func settingsProjectID(d web.LayoutData) string {
+	if d.ActiveProject == nil {
+		return ""
+	}
+	return d.ActiveProject.ID
+}
+
+templ ProjectSettingsLayout(d web.LayoutData, v ProjectSettingsView) {
+	@Layout(web.WithContent(d, ProjectSettingsPage(d, v)))
+}
