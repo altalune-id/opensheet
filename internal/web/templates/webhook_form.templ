@@ -72,11 +72,9 @@ templ webhookForm(d web.LayoutData, f WebhookFormView) {
 			@FieldGroup(d.Tr("webhooks.events_label")) {
 				<div class="flex flex-wrap gap-2">
 					for _, opt := range f.Events {
-						<label class="badge badge-outline h-auto min-h-11 cursor-pointer gap-2 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
-							<input type="checkbox" name="event_types" value={ opt.Value } checked?={ opt.Checked } class="checkbox checkbox-xs"/>
-							<span>{ d.Tr(opt.LabelKey) }</span>
+						@Chip(ChipProps{Name: "event_types", Value: opt.Value, Label: d.Tr(opt.LabelKey), Checked: opt.Checked}) {
 							<code class="font-mono text-xs text-base-content/70" dir="ltr">{ opt.Value }</code>
-						</label>
+						}
 					}
 				</div>
 			}

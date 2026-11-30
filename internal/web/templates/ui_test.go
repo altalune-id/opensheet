@@ -178,6 +178,10 @@ func TestEmptyStateAndPageHeader(t *testing.T) {
 func TestChipCardStatAvatarSpinnerDisclosure(t *testing.T) {
 	assert.Contains(t, render(t, Chip(ChipProps{Name: "scopes", Value: "a", Label: "A", Checked: true})), `class="chip`)
 	assert.Contains(t, render(t, Chip(ChipProps{Name: "scopes", Value: "a", Label: "A", Checked: true})), " checked")
+	radio := render(t, Chip(ChipProps{Name: "grant", Value: "all", Label: "All", Radio: true, Form: "f"}))
+	assert.Contains(t, radio, `type="radio"`)
+	assert.Contains(t, radio, `form="f"`)
+	assert.NotContains(t, render(t, Chip(ChipProps{Name: "scopes", Value: "a", Label: "A"})), "form=")
 	card := renderWith(t, Card(CardProps{Title: "T", Description: "D"}), templ.Raw("<p>c</p>"))
 	assert.Contains(t, card, `class="card min-w-0 border border-base-300 bg-base-100"`)
 	assert.Contains(t, card, `<h2 class="card-title text-base">T</h2>`)
