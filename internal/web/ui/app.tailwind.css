@@ -89,3 +89,10 @@
     }
   }
 }
+
+/* daisyUI draws badge-outline's border in currentColor too; soften it so chips and tiles stay quiet until checked. */
+@layer utilities {
+  .badge.badge-outline:not(:has(:checked)) {
+    border-color: color-mix(in oklab, currentColor 30%, transparent);
+  }
+}
