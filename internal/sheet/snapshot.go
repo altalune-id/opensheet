@@ -31,6 +31,8 @@ type SnapshotStore interface {
 	Get(ctx context.Context, k SnapshotKey) (Snapshot, bool, error)
 	Put(ctx context.Context, k SnapshotKey, s Snapshot, ttl time.Duration) error
 	PurgeSheet(ctx context.Context, sheetID uuid.UUID) error
+	// SweepExpired deletes the caller tenant's snapshots that expired before the cutoff and reports how many went.
+	SweepExpired(ctx context.Context, before time.Time) (int64, error)
 }
 
 // NewSnapshotStore dispatches to the driver that cache.Resolve picks for the configured database. NOTE: there is no sqlite driver; the sqlite sheet_snapshots table exists only to keep the two schemas symmetrical.

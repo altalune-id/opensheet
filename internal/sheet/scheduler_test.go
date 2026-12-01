@@ -21,9 +21,7 @@ func TestScheduler_JobMetadata(t *testing.T) {
 
 	jobs := sheet.NewScheduler(svc, slog.New(slog.NewTextHandler(io.Discard, nil))).SchedulerJobs()
 
-	require.Len(t, jobs, 1)
-	j := jobs[0]
-	assert.Equal(t, "sheet-write-attempt-sweep", j.Name)
+	j := jobNamed(t, jobs, "sheet-write-attempt-sweep")
 	assert.Equal(t, scheduler.ScopeTenant, j.Scope, "the sweep runs per tenant, so RLS scopes the DELETE")
 	assert.True(t, j.Singleton)
 	assert.Positive(t, j.Timeout, "an unbounded sweep can wedge the runner")
@@ -41,7 +39,7 @@ func TestScheduler_RunSweepsThroughTheService(t *testing.T) {
 	_, _, err := attempts.Reserve(ctx, k, "hash-a", -time.Second)
 	require.NoError(t, err)
 
-	job := sheet.NewScheduler(svc, slog.New(slog.NewTextHandler(io.Discard, nil))).SchedulerJobs()[0]
+	job := jobNamed(t, sheet.NewScheduler(svc, slog.New(slog.NewTextHandler(io.Discard, nil))).SchedulerJobs(), "sheet-write-attempt-sweep")
 	require.NoError(t, job.Run(ctx))
 
 	claimed, _, err := attempts.Reserve(ctx, k, "hash-a", sheet.IdempotencyTTL)
@@ -53,7 +51,40 @@ func TestScheduler_RunWithoutTenantScopeFails(t *testing.T) {
 	t.Parallel()
 	svc, _ := newSvc(t, fakes.NewSheet(), false)
 
-	job := sheet.NewScheduler(svc, slog.New(slog.NewTextHandler(io.Discard, nil))).SchedulerJobs()[0]
+	for _, job := range sheet.NewScheduler(svc, slog.New(slog.NewTextHandler(io.Discard, nil))).SchedulerJobs() {
+		require.Error(t, job.Run(t.Context()), "ScopeTenant job %q must refuse an unscoped context", job.Name)
+	}
+}
 
-	require.Error(t, job.Run(t.Context()), "a ScopeTenant job must refuse an unscoped context")
+func TestScheduler_SnapshotSweepRegistered(t *testing.T) {
+	t.Parallel()
+	snaps := fakes.NewSheetSnapshots()
+	svc, _ := newSvcSnaps(t, fakes.NewSheet(), snaps, false)
+	ctx, _ := tenantCtx(t)
+
+	jobs := sheet.NewScheduler(svc, slog.New(slog.NewTextHandler(io.Discard, nil))).SchedulerJobs()
+	require.Len(t, jobs, 2)
+	j := jobNamed(t, jobs, "sheet-snapshot-sweep")
+	assert.Equal(t, scheduler.ScopeTenant, j.Scope, "the sweep runs per tenant, so RLS scopes the DELETE")
+	assert.True(t, j.Singleton)
+	assert.Positive(t, j.Timeout, "an unbounded sweep can wedge the runner")
+	require.NotNil(t, j.Schedule)
+	require.NotNil(t, j.Run)
+
+	k := seedExpiredAt(t, snaps, time.Now().Add(-48*time.Hour))
+	require.NoError(t, j.Run(ctx))
+	_, ok, err := snaps.Get(ctx, k)
+	require.NoError(t, err)
+	assert.False(t, ok, "the job must sweep through Service.SweepSnapshots")
+}
+
+func jobNamed(t *testing.T, jobs []scheduler.Job, name string) scheduler.Job {
+	t.Helper()
+	for _, j := range jobs {
+		if j.Name == name {
+			return j
+		}
+	}
+	t.Fatalf("job %q not registered", name)
+	return scheduler.Job{}
 }

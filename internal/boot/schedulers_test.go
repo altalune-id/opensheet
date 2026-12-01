@@ -117,7 +117,7 @@ func TestBootServer_RegistersEveryProvidersJobs(t *testing.T) {
 	for _, j := range srv.Scheduler.Jobs() {
 		names = append(names, j.Name)
 	}
-	require.ElementsMatch(t, []string{"session-sweep", "sheet-write-attempt-sweep"}, names,
+	require.ElementsMatch(t, []string{"session-sweep", "sheet-write-attempt-sweep", "sheet-snapshot-sweep"}, names,
 		"the db health probe is a standalone worker, not a scheduler job; todo-autocomplete-stale is gated off by mountTodo")
 }
 

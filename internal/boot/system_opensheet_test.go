@@ -64,6 +64,7 @@ func TestSweepWriteAttempts_RunsAsSystem(t *testing.T) {
 		require.Contains(t, fn, ".systemJob.func", "job %q must run under authz.AsSystem", j.Name)
 	}
 	require.Contains(t, names, "sheet-write-attempt-sweep")
+	require.Contains(t, names, "sheet-snapshot-sweep")
 }
 
 func TestConsumersAndListeners_RunAsSystem(t *testing.T) {

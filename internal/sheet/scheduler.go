@@ -14,8 +14,14 @@ const (
 	sweepTimeout = 2 * time.Minute
 )
 
-// NOTE: renaming this changes the leader lock key and breaks scheduler.jobs config overrides.
-const sweepJobName = "sheet-write-attempt-sweep"
+// SnapshotGrace is how long past expiry a snapshot stays for the stale-on-outage fallback before the sweep deletes it.
+const SnapshotGrace = 24 * time.Hour
+
+// NOTE: renaming these changes the leader lock key and breaks scheduler.jobs config overrides.
+const (
+	sweepJobName         = "sheet-write-attempt-sweep"
+	snapshotSweepJobName = "sheet-snapshot-sweep"
+)
 
 // Scheduler adapts *Service to scheduler.Provider.
 type Scheduler struct {
@@ -23,7 +29,7 @@ type Scheduler struct {
 	log *slog.Logger
 }
 
-// NewScheduler binds svc to the expired-write-attempt sweep job.
+// NewScheduler binds svc to the expired write-attempt and snapshot sweep jobs.
 func NewScheduler(svc *Service, log *slog.Logger) *Scheduler {
 	return &Scheduler{svc: svc, log: log.With("module", "sheet")}
 }
@@ -43,6 +49,22 @@ func (a *Scheduler) SchedulerJobs() []scheduler.Job {
 			}
 			if n > 0 {
 				a.log.LogAttrs(ctx, slog.LevelInfo, "sheet.write_attempt_sweep", slog.Int("deleted", n))
+			}
+			return nil
+		},
+	}, {
+		Name:      snapshotSweepJobName,
+		Scope:     scheduler.ScopeTenant,
+		Schedule:  scheduler.MustEveryInterval(sweepEvery, sweepJitter),
+		Timeout:   sweepTimeout,
+		Singleton: true,
+		Run: func(ctx context.Context) error {
+			n, err := a.svc.SweepSnapshots(ctx)
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				a.log.LogAttrs(ctx, slog.LevelInfo, "sheet.snapshot_sweep", slog.Int64("deleted", n))
 			}
 			return nil
 		},
