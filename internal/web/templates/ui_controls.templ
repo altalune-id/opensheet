@@ -56,11 +56,16 @@ templ FieldGroup(legend string) {
 	</fieldset>
 }
 
-// Chip renders a checkbox styled as a pill.
+// Chip renders a checkbox or radio styled as a pill; children render after the label.
 templ Chip(p ChipProps) {
-	<label class="chip badge badge-outline has-checked:border-primary has-checked:bg-primary/10 h-auto min-h-11 cursor-pointer gap-2 px-3 py-1 text-sm lg:min-h-8">
-		<input type="checkbox" name={ p.Name } value={ p.Value } checked?={ p.Checked } class="checkbox checkbox-xs"/>
-		<span>{ p.Label }</span>
+	<label class="chip badge h-auto min-h-11 max-w-full min-w-0 cursor-pointer gap-2 border-base-300 bg-base-200 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
+		if p.Radio {
+			<input type="radio" name={ p.Name } value={ p.Value } checked?={ p.Checked } if p.Form != "" { form={ p.Form } } class="radio radio-xs radio-primary shrink-0"/>
+		} else {
+			<input type="checkbox" name={ p.Name } value={ p.Value } checked?={ p.Checked } if p.Form != "" { form={ p.Form } } class="checkbox checkbox-xs shrink-0"/>
+		}
+		<span class="truncate" title={ p.Label }>{ p.Label }</span>
+		{ children... }
 	</label>
 }
 

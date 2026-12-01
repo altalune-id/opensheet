@@ -243,14 +243,8 @@ templ ProjectGrantFields(c GrantCopy, g GrantView, listID string) {
 			<p class="text-xs text-base-content/70">{ c.Empty }</p>
 		} else {
 			<div class="flex flex-wrap gap-2">
-				<label class="badge badge-outline h-auto min-h-11 cursor-pointer gap-2 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
-					<input type="radio" name="grant" value="all" checked?={ g.All } class="radio radio-xs radio-primary"/>
-					<span>{ c.All }</span>
-				</label>
-				<label class="badge badge-outline h-auto min-h-11 cursor-pointer gap-2 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
-					<input type="radio" name="grant" value="selected" checked?={ !g.All } class="radio radio-xs radio-primary"/>
-					<span>{ c.Some }</span>
-				</label>
+				@Chip(ChipProps{Name: "grant", Value: "all", Label: c.All, Checked: g.All, Radio: true})
+				@Chip(ChipProps{Name: "grant", Value: "selected", Label: c.Some, Checked: !g.All, Radio: true})
 			</div>
 			@ProjectGrantList(listID, g.Options)
 			<p class="text-xs text-base-content/70 group-has-[input[value=all]:checked]:hidden">{ c.Hint }</p>
@@ -267,10 +261,7 @@ templ ProjectGrantList(id string, options []GrantOption) {
 		class="mt-1 flex flex-wrap gap-2 group-has-[input[value=all]:checked]:hidden"
 	>
 		for _, o := range options {
-			<label class="badge badge-outline h-auto min-h-11 max-w-full min-w-0 cursor-pointer gap-2 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
-				<input type="checkbox" name="project_ids" value={ o.ID } checked?={ o.Checked } class="checkbox checkbox-xs shrink-0"/>
-				<span class="max-w-56 truncate" title={ o.Name }>{ o.Name }</span>
-			</label>
+			@Chip(ChipProps{Name: "project_ids", Value: o.ID, Label: o.Name, Checked: o.Checked})
 		}
 	</div>
 }

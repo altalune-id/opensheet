@@ -122,6 +122,8 @@ type ChipProps struct {
 	Value   string
 	Label   string
 	Checked bool
+	Radio   bool
+	Form    string
 }
 
 // Tone selects a status colour family; every value maps to theme tokens.

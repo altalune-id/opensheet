@@ -3266,9 +3266,6 @@
   .max-w-40 {
     max-width: calc(var(--spacing) * 40);
   }
-  .max-w-56 {
-    max-width: calc(var(--spacing) * 56);
-  }
   .max-w-60 {
     max-width: calc(var(--spacing) * 60);
   }

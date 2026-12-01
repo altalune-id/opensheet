@@ -221,10 +221,7 @@ templ apikeyPromote(d web.LayoutData, v APIKeysView, k APIKeyRow) {
 				@apikeyAction(d, k.Base+"/"+k.ID+"/projects", "") {
 					<div class="flex flex-wrap gap-2">
 						for _, p := range k.Grantable {
-							<label class="badge h-auto min-h-11 max-w-full cursor-pointer gap-2 border-base-300 bg-base-200 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
-								<input type="checkbox" name="project_ids" value={ p.ID } class="checkbox checkbox-xs shrink-0"/>
-								<span class="truncate">{ p.Name }</span>
-							</label>
+							@Chip(ChipProps{Name: "project_ids", Value: p.ID, Label: p.Name})
 						}
 					</div>
 					<div class="mt-2">
@@ -336,10 +333,7 @@ templ apikeyResourceFields(d web.LayoutData, v APIKeysView) {
 	@FieldGroup(d.Tr("apikey.resources_label")) {
 		<div class="flex flex-wrap gap-2">
 			for _, res := range v.Resources {
-				<label class="badge h-auto min-h-11 max-w-full cursor-pointer gap-2 border-base-300 bg-base-200 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
-					<input type="checkbox" name="resource_ids" value={ res.ID } class="checkbox checkbox-xs shrink-0"/>
-					<span class="truncate">{ res.Name }</span>
-				</label>
+				@Chip(ChipProps{Name: "resource_ids", Value: res.ID, Label: res.Name})
 			}
 		</div>
 		<p class="text-xs text-base-content/70">{ d.Tr("apikey.resources_note") }</p>
@@ -400,10 +394,7 @@ templ apikeyMintForm(d web.LayoutData, v APIKeysView) {
 				<legend class="label mb-1.5 p-0 text-sm font-medium text-base-content">{ d.Tr("apikey.scopes_label") }</legend>
 				<div class="flex flex-wrap gap-2">
 					for _, opt := range v.Scopes {
-						<label class="badge h-auto min-h-11 max-w-full cursor-pointer gap-2 border-base-300 bg-base-200 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
-							<input type="checkbox" name="scopes" value={ opt.Value } class="checkbox checkbox-xs shrink-0"/>
-							<span>{ d.Tr(opt.LabelKey) }</span>
-						</label>
+						@Chip(ChipProps{Name: "scopes", Value: opt.Value, Label: d.Tr(opt.LabelKey)})
 					}
 				</div>
 			</fieldset>
@@ -482,10 +473,7 @@ templ apikeyPresetCreate(d web.LayoutData, v APIKeysView) {
 					<p class="text-xs text-base-content/70">{ d.Tr("apikey.advanced_hint") }</p>
 					<div class="flex flex-wrap gap-2">
 						for _, opt := range v.Scopes {
-							<label class="badge h-auto min-h-11 max-w-full cursor-pointer gap-2 border-base-300 bg-base-200 px-3 py-1 text-sm has-checked:border-primary has-checked:bg-primary/10 lg:min-h-8">
-								<input type="checkbox" name="scopes" value={ opt.Value } form="apikey-mint-form" class="checkbox checkbox-xs shrink-0"/>
-								<span>{ d.Tr(opt.LabelKey) }</span>
-							</label>
+							@Chip(ChipProps{Name: "scopes", Value: opt.Value, Label: d.Tr(opt.LabelKey), Form: "apikey-mint-form"})
 						}
 					</div>
 				</div>
