@@ -8,11 +8,12 @@ import (
 	"altalune.id/opensheet/internal/todo"
 )
 
-func consumerDomains() []string { return []string{"todo"} }
+func consumerDomains() []string { return []string{"todo", "support"} }
 
 func consumerProviders(s *Services, log *slog.Logger) []queue.Provider {
 	return []queue.Provider{
 		todo.NewConsumer(s.Todos, log),
+		supportNotifier{orgs: s.OrgStore, mail: s.mail},
 	}
 }
 

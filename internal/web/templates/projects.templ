@@ -12,6 +12,7 @@ type ProjectsView struct {
 	OrgSlug  string
 	Projects []ProjectSummary
 	CanCreate bool
+	CreateBlocked string
 	Error    string
 	ErrorCode string
 }
@@ -21,6 +22,11 @@ templ ProjectsPage(d web.LayoutData, v ProjectsView) {
 		@PageHeader(d, PageHeaderProps{Title: d.Tr("projects.title"), Subtitle: d.Tr("projects.subtitle"), Actions: projectsActions(d, v)})
 		if !v.CanCreate {
 			<div role="note" class="alert alert-soft mb-4 text-sm">{ d.Tr("projects.create_managers_only") }</div>
+		}
+		if v.CanCreate && v.CreateBlocked != "" {
+			<div class="mb-4">
+				@limitNote("project-create-blocked", v.CreateBlocked)
+			</div>
 		}
 		if v.Error != "" {
 			<div class="mb-4">
@@ -32,7 +38,7 @@ templ ProjectsPage(d web.LayoutData, v ProjectsView) {
 				<div class="card-body items-center gap-2 p-8 text-center">
 					@icons.Icon("folder", "size-8 text-base-content/70")
 					<p class="text-sm text-base-content/70">{ d.Tr("projects.empty") }</p>
-					if v.CanCreate {
+					if v.CanCreate && v.CreateBlocked == "" {
 						<div class="card-actions mt-2 justify-center">
 							@AppButton(ButtonProps{Label: d.Tr("projects.create_first"), Href: d.OrgPath("/projects/new")})
 						</div>
@@ -66,7 +72,9 @@ templ ProjectsPage(d web.LayoutData, v ProjectsView) {
 }
 
 templ projectsActions(d web.LayoutData, v ProjectsView) {
-	if v.CanCreate {
+	if v.CanCreate && v.CreateBlocked != "" {
+		@limitBlockedButton(d.Tr("nav.new_project"), "plus", "project-create-blocked")
+	} else if v.CanCreate {
 		@AppButton(ButtonProps{Label: d.Tr("nav.new_project"), Icon: "plus", Href: d.OrgPath("/projects/new")})
 	}
 }

@@ -11,22 +11,33 @@ type WelcomeView struct {
 	TermsURL       string
 	PrivacyURL     string
 	ReturnTo       string
+	TermsChangedOn string
 	Error          string
 	ErrorCode string
+	ServerError bool
 }
 
 templ WelcomePage(d web.LayoutData, v WelcomeView) {
 	<section class="mx-auto flex w-full max-w-xl min-w-0 flex-col gap-6">
 		<header>
 			<p class="text-xs font-medium text-base-content/70">{ d.Tr("welcome.eyebrow") }</p>
-			<h1 class="mt-1 text-2xl font-semibold text-balance">{ d.Tr("welcome.title") }</h1>
+			<h1 class="mt-1 text-2xl font-semibold text-balance">{ welcomeTitle(d, v) }</h1>
 			<p class="mt-2 text-sm text-pretty break-words text-base-content/70">
 				{ d.Tr("welcome.subtitle_prefix") }
 				<strong class="font-semibold text-base-content">{ v.Email }</strong>{ d.Tr("welcome.subtitle_suffix") }
 			</p>
 		</header>
 		if v.Error != "" {
-			@ErrorBanner(d, v.Error, v.ErrorCode)
+			<div tabindex="-1" autofocus class="outline-none">
+				if v.ServerError {
+					@ErrorBanner(d, v.Error, v.ErrorCode)
+				} else {
+					<div role="alert" class="alert alert-soft alert-error text-sm">{ v.Error }</div>
+				}
+			</div>
+		}
+		if v.TermsChangedOn != "" {
+			<div role="status" class="alert alert-soft alert-info text-sm">{ d.Tr("welcome.terms_changed", "Date", v.TermsChangedOn) }</div>
 		}
 		<form method="post" action={ templ.SafeURL(d.Href("/welcome")) } class="card border border-base-300 bg-base-100" novalidate>
 			<div class="card-body min-w-0 gap-5 p-4 sm:p-6">
@@ -50,4 +61,11 @@ templ WelcomePage(d web.LayoutData, v WelcomeView) {
 
 templ WelcomeLayout(d web.LayoutData, v WelcomeView) {
 	@Layout(web.WithContent(d, WelcomePage(d, v)))
+}
+
+func welcomeTitle(d web.LayoutData, v WelcomeView) string {
+	if v.AskAccept && !v.AskDisplayName {
+		return d.Tr("welcome.title_terms")
+	}
+	return d.Tr("welcome.title")
 }

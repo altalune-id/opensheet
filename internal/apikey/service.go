@@ -13,9 +13,12 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/limits"
 	"altalune.id/opensheet/internal/org"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/authn"
 	"altalune.id/opensheet/internal/platform/authz"
+	"altalune.id/opensheet/internal/platform/ratelimit"
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/platform/tenant"
 )
@@ -42,11 +45,14 @@ type Service struct {
 	log        *slog.Logger
 	unexpected apperror.UnexpectedFunc
 	now        func() time.Time
+	limits     limits.Checker
+	uow        tenant.UnitOfWork
+	audit      audit.Recording
 }
 
 // NewService binds the service to its dependencies.
-func NewService(store Store, scheme Scheme, members Members, projects Projects, log *slog.Logger, unexpected apperror.UnexpectedFunc) *Service {
-	return &Service{
+func NewService(store Store, scheme Scheme, members Members, projects Projects, log *slog.Logger, unexpected apperror.UnexpectedFunc, opts ...Option) *Service {
+	s := &Service{
 		store:      store,
 		scheme:     scheme,
 		members:    members,
@@ -54,7 +60,12 @@ func NewService(store Store, scheme Scheme, members Members, projects Projects, 
 		log:        log.With("module", "apikey"),
 		unexpected: unexpected,
 		now:        func() time.Time { return time.Now().UTC() },
+		uow:        func(ctx context.Context, fn func(ctx context.Context) error) error { return fn(ctx) },
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Mint creates a new project key in the caller's project and returns it with its one-time plaintext secret.
@@ -126,10 +137,9 @@ func (s *Service) MintPersonal(ctx context.Context, name string, scopes []string
 
 func (s *Service) saveMinted(ctx context.Context, span trace.Span, tc tenant.Context, k *APIKey, plaintext string) (*APIKey, string, error) {
 	k.CreatedBy = tc.UserID
-	if saveErr := s.store.Save(ctx, k); saveErr != nil {
+	if saveErr := s.saveUnderLimit(ctx, tc, k); saveErr != nil {
 		span.RecordError(saveErr)
-		return nil, "", s.unexpected(ctx, "apikey.Mint: save", saveErr,
-			"org_id", tc.OrgID, "project_id", tc.ProjectID)
+		return nil, "", saveErr
 	}
 	span.SetAttributes(attribute.String("apikey.id", k.ID.String()))
 	return k, plaintext, nil
@@ -231,8 +241,14 @@ func (s *Service) promote(ctx context.Context, id uuid.UUID, widen func(tenant.C
 	if err := widen(tc, k); err != nil {
 		return nil, err
 	}
-	if saveErr := s.store.Save(ctx, k); saveErr != nil {
-		return nil, s.unexpected(ctx, "apikey.promote: save", saveErr, "apikey_id", id)
+	err = s.audit.Do(ctx, func(ctx context.Context) (audit.Event, error) {
+		if saveErr := s.store.Save(ctx, k); saveErr != nil {
+			return audit.Event{}, s.unexpected(ctx, "apikey.promote: save", saveErr, "apikey_id", id)
+		}
+		return keyEvent("apikey.grant_changed", k), nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return k, nil
 }
@@ -252,11 +268,13 @@ func (s *Service) Revoke(ctx context.Context, id uuid.UUID) error {
 		now := s.now()
 		k.RevokedAt = &now
 	}
-	if saveErr := s.store.Save(ctx, k); saveErr != nil {
-		span.RecordError(saveErr)
-		return s.unexpected(ctx, "apikey.Revoke: save", saveErr, "apikey_id", id)
-	}
-	return nil
+	return s.audit.Do(ctx, func(ctx context.Context) (audit.Event, error) {
+		if saveErr := s.store.Save(ctx, k); saveErr != nil {
+			span.RecordError(saveErr)
+			return audit.Event{}, s.unexpected(ctx, "apikey.Revoke: save", saveErr, "apikey_id", id)
+		}
+		return keyEvent("apikey.revoked", k), nil
+	})
 }
 
 // SECURITY: the one gate every mint passes — who may mint the kind, never a retired scope, and a lifetime within MaxLifetime.
@@ -388,14 +406,32 @@ func (s *Service) requireOrgProjects(ctx context.Context, orgID uuid.UUID, proje
 
 // Authenticator turns a raw API key credential into a session.Principal.
 type Authenticator struct {
-	store  Store
-	usage  *UsageWorker
-	scheme Scheme
+	store     Store
+	usage     *UsageWorker
+	scheme    Scheme
+	suspended SuspendedCreators
+}
+
+// SuspendedCreators reports whether the person a key acts for is suspended.
+type SuspendedCreators interface {
+	IsSuspended(ctx context.Context, userID uuid.UUID) (bool, error)
+}
+
+// AuthenticatorOption configures an Authenticator.
+type AuthenticatorOption func(*Authenticator)
+
+// WithSuspendedCreators stops every key whose creator or owner is suspended.
+func WithSuspendedCreators(s SuspendedCreators) AuthenticatorOption {
+	return func(a *Authenticator) { a.suspended = s }
 }
 
 // NewAuthenticator binds an Authenticator to its store, usage recorder and key scheme. usage may be nil.
-func NewAuthenticator(s Store, u *UsageWorker, scheme Scheme) *Authenticator {
-	return &Authenticator{store: s, usage: u, scheme: scheme}
+func NewAuthenticator(s Store, u *UsageWorker, scheme Scheme, opts ...AuthenticatorOption) *Authenticator {
+	a := &Authenticator{store: s, usage: u, scheme: scheme}
+	for _, opt := range opts {
+		opt(a)
+	}
+	return a
 }
 
 // Scheme returns the key scheme this Authenticator resolves, so a surface gate never restates it.
@@ -427,6 +463,17 @@ func (a *Authenticator) resolve(ctx context.Context, raw string) (*APIKey, error
 	}
 	if k.Kind == KindPersonal && k.CreatedBy == uuid.Nil {
 		return nil, &authn.UnauthorizedError{}
+	}
+	if a.suspended != nil && k.CreatedBy != uuid.Nil {
+		suspended, err := a.suspended.IsSuspended(ctx, k.CreatedBy)
+		if err != nil {
+			return nil, &authn.UnavailableError{Cause: err}
+		}
+		// SECURITY: the masked 401, so a third-party key holder learns nothing about the creator's account.
+		if suspended {
+			ratelimit.NoteGenuineCredential(ctx)
+			return nil, &authn.UnauthorizedError{}
+		}
 	}
 	if a.usage != nil {
 		a.usage.Record(k.ID, tenant.Context{OrgID: k.OrgID, ProjectID: k.ProjectID}, time.Now().UTC())

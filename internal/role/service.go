@@ -9,6 +9,8 @@ import (
 	"go.opentelemetry.io/otel"
 
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/limits"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/platform/tenant"
 )
@@ -29,11 +31,17 @@ type Service struct {
 	unexpected apperror.UnexpectedFunc
 	uow        tenant.UnitOfWork
 	now        func() time.Time
+	limits     limits.Checker
+	audit      audit.Recording
 }
 
 // NewService binds the service to its dependencies.
-func NewService(store Store, orgs StaffOrgs, log *slog.Logger, unexpected apperror.UnexpectedFunc, uow tenant.UnitOfWork) *Service {
-	return &Service{store: store, orgs: orgs, log: log.With("module", "role"), unexpected: unexpected, uow: uow, now: time.Now}
+func NewService(store Store, orgs StaffOrgs, log *slog.Logger, unexpected apperror.UnexpectedFunc, uow tenant.UnitOfWork, opts ...Option) *Service {
+	s := &Service{store: store, orgs: orgs, log: log.With("module", "role"), unexpected: unexpected, uow: uow, now: time.Now}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Create adds a custom role to the org on ctx. SECURITY: needs roles:write, and the caller must hold every permission it grants.
@@ -51,7 +59,16 @@ func (s *Service) Create(ctx context.Context, name, description string, perms []
 	if !authz.Covers(authz.Held(ctx), r.Permissions...) {
 		return nil, &authz.EscalationError{Role: r.Name}
 	}
-	if err := s.uow(ctx, func(ctx context.Context) error { return s.save(ctx, r, 0, "role.Create") }); err != nil {
+	sub := limits.Subject{Kind: limits.SubjectOrg, ID: tc.OrgID}
+	if err := s.uow(ctx, func(ctx context.Context) error {
+		if err := limits.Guard(ctx, s.limits, limits.OrgCustomRoles, sub, 1, s.countRoles); err != nil {
+			return s.limitErr(ctx, "role.Create", err)
+		}
+		if err := s.save(ctx, r, 0, "role.Create"); err != nil {
+			return err
+		}
+		return s.record(ctx, roleEvent("role.created", r))
+	}); err != nil {
 		return nil, err
 	}
 	return r, nil
@@ -80,7 +97,12 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, name, description st
 	if ifVersion == 0 {
 		ifVersion = r.Version
 	}
-	if err := s.uow(ctx, func(ctx context.Context) error { return s.save(ctx, r, ifVersion, "role.Update") }); err != nil {
+	if err := s.uow(ctx, func(ctx context.Context) error {
+		if err := s.save(ctx, r, ifVersion, "role.Update"); err != nil {
+			return err
+		}
+		return s.record(ctx, roleEvent("role.updated", r))
+	}); err != nil {
 		return nil, err
 	}
 	r.Version++
@@ -94,13 +116,19 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	if _, err := s.writable(ctx); err != nil {
 		return err
 	}
-	if err := s.store.Delete(ctx, id); err != nil {
-		if IsInUseError(err) || IsNotFoundError(err) {
+	return s.uow(ctx, func(ctx context.Context) error {
+		r, err := s.byID(ctx, id, "role.Delete")
+		if err != nil {
 			return err
 		}
-		return s.unexpected(ctx, "role.Delete", err, "role_id", id.String())
-	}
-	return nil
+		if err := s.store.Delete(ctx, id); err != nil {
+			if IsInUseError(err) || IsNotFoundError(err) {
+				return err
+			}
+			return s.unexpected(ctx, "role.Delete", err, "role_id", id.String())
+		}
+		return s.record(ctx, roleEvent("role.deleted", r))
+	})
 }
 
 // Allowed reports whether the org on ctx may have custom roles.

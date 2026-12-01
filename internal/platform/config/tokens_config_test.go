@@ -55,3 +55,21 @@ func TestValidate_RejectsANegativeIntrospectionBudget(t *testing.T) {
 		t.Fatalf("0 (no local cap): %v", err)
 	}
 }
+
+// SECURITY: the introspection budget is shared by every token, so a zero (unlimited) or low default lets one tenant starve the issuer or everyone else.
+func TestIntrospection_DefaultBudgetNonZero(t *testing.T) {
+	if got := Defaults().Tokens.Introspection.MaxPerMinute; got != 1200 {
+		t.Fatalf("tokens.introspection.maxPerMinute = %d, want 1200", got)
+	}
+}
+
+func TestHTTP_TrustedProxyHopsDefaultsToZeroAndRejectsNegative(t *testing.T) {
+	cfg := Defaults()
+	if cfg.HTTP.TrustedProxyHops != 0 {
+		t.Fatalf("http.trustedProxyHops = %d, want 0", cfg.HTTP.TrustedProxyHops)
+	}
+	t.Setenv("OPENSHEET_HTTP_TRUSTED_PROXY_HOPS", "-1")
+	if _, err := Load(""); err == nil {
+		t.Fatal("a negative http.trustedProxyHops must be refused")
+	}
+}

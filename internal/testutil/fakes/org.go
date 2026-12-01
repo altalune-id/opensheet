@@ -124,6 +124,29 @@ func (r *Org) List(_ context.Context, userID uuid.UUID) ([]*org.Org, error) {
 	return out, nil
 }
 
+func (r *Org) IsStaff(_ context.Context, userID uuid.UUID) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, m := range r.memberships {
+		if o := r.orgs[m.OrgID]; o != nil && o.System && m.UserID == userID && (m.Role == org.RoleOwner || m.Role == org.RoleAdmin) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (r *Org) CountCreatedBy(_ context.Context, userID uuid.UUID) (int64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var n int64
+	for _, o := range r.orgs {
+		if o.OwnerID == userID && !o.System {
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (r *Org) SaveMembership(_ context.Context, m *org.Membership) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

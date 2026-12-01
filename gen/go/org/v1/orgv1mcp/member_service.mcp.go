@@ -28,11 +28,11 @@ func MemberServiceToolNames() []string {
 func RegisterMemberServiceTools(reg *mcp.Registry, h orgv1connect.MemberServiceHandler, scopeFor func(string) string) {
 	reg.Register(mcp.ToolSpec{
 		Name:        MemberListToolName,
-		Description: "List the members of the calling credential's organization, with each member's name, email and role. Needs the organization-level members:read scope.",
+		Description: "List the members of the calling credential's organization, with each member's name, email and role. Pass org (slug or id) when you belong to more than one organization. Needs the organization-level members:read scope.",
 		Scope:       scopeFor(MemberListToolName),
 		Mutation:    false,
 		Destructive: false,
-		InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"org":{"type":"string","description":"Org is the organization slug or id, needed when the caller belongs to more than one"}},"additionalProperties":false}`),
 		Handler: func(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 			if len(input) == 0 {
 				input = json.RawMessage(`{}`)

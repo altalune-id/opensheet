@@ -234,3 +234,14 @@ func loadWithMode(t *testing.T, mode Mode) *Config {
 }
 
 const testStateSecret = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+
+// SECURITY: rate limiting is on unless an operator turns it off, in both modes.
+func TestDefaults_RateLimitOnInBothModes(t *testing.T) {
+	for _, mode := range []Mode{ModeSelfhosted, ModeCloud} {
+		t.Run(string(mode), func(t *testing.T) {
+			if !loadWithMode(t, mode).RateLimit.Enabled {
+				t.Fatal("rateLimit.enabled defaulted false")
+			}
+		})
+	}
+}

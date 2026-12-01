@@ -56,10 +56,10 @@ func TestMigration_OwnerMustBeAllProjects(t *testing.T) {
 	require.NoError(t, exec(member, "m2", "u2", "admin", 0, ts))
 	require.Error(t, exec(`UPDATE opensheet_memberships SET role = 'owner' WHERE id = 'm2'`), "promoting a restricted member to owner")
 
-	invite := `INSERT INTO opensheet_invites (id, org_id, email, role, all_projects, token_hash, expires_at, invited_by, created_at) VALUES (?, 'o1', 'n@x.co', ?, ?, ?, ?, 'u1', ?)`
-	require.Error(t, exec(invite, "i1", "owner", 0, "h1", ts, ts), "a restricted owner invite")
-	require.NoError(t, exec(invite, "i1", "owner", 1, "h1", ts, ts))
-	require.NoError(t, exec(invite, "i2", "member", 0, "h2", ts, ts))
+	invite := `INSERT INTO opensheet_invites (id, org_id, email, role, all_projects, token_hash, expires_at, invited_by, created_at) VALUES (?, 'o1', ?, ?, ?, ?, ?, 'u1', ?)`
+	require.Error(t, exec(invite, "i1", "n@x.co", "owner", 0, "h1", ts, ts), "a restricted owner invite")
+	require.NoError(t, exec(invite, "i1", "n@x.co", "owner", 1, "h1", ts, ts))
+	require.NoError(t, exec(invite, "i2", "m@x.co", "member", 0, "h2", ts, ts))
 }
 
 func TestMigration_GrantRowsCannotCrossOrgs(t *testing.T) {

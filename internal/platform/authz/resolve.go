@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -12,6 +14,11 @@ import (
 	"altalune.id/opensheet/internal/platform/tenant"
 )
 
+// StaffChecker answers whether a person is platform staff right now.
+type StaffChecker interface {
+	IsStaff(ctx context.Context, userID uuid.UUID) (bool, error)
+}
+
 type roleSource interface {
 	RoleOf(ctx context.Context, orgID, userID uuid.UUID) (role string, roleID uuid.UUID, orgName string, grant session.Grant, err error)
 	CustomPermissions(ctx context.Context, roleID uuid.UUID) ([]Permission, error)
@@ -19,12 +26,25 @@ type roleSource interface {
 
 // Resolver computes a principal's held set once, where a request's tenant scope is bound.
 type Resolver struct {
-	src roleSource
+	src   roleSource
+	staff StaffChecker
+}
+
+// ResolverOption configures a Resolver.
+type ResolverOption func(*Resolver)
+
+// WithStaff admits staff on a live support visit; without it no support visit holds anything.
+func WithStaff(s StaffChecker) ResolverOption {
+	return func(r *Resolver) { r.staff = s }
 }
 
 // NewResolver binds a Resolver to its role source.
-func NewResolver(src roleSource) *Resolver {
-	return &Resolver{src: src}
+func NewResolver(src roleSource, opts ...ResolverOption) *Resolver {
+	r := &Resolver{src: src}
+	for _, opt := range opts {
+		opt(r)
+	}
+	return r
 }
 
 // Bind returns ctx scoped to tc, carrying p with its held set for tc.OrgID. SECURITY: the one place a surface turns a principal into permissions; a non-member is refused.
@@ -74,8 +94,32 @@ func (r *Resolver) held(ctx context.Context, p session.Principal, orgID uuid.UUI
 		g.perms = admitted(g.perms, p.Scopes)
 		return g, err
 	default:
-		return r.roleOf(ctx, orgID, p.UserID)
+		g, err := r.roleOf(ctx, orgID, p.UserID)
+		if authn.IsUnauthorizedError(err) && p.UserID != uuid.Nil {
+			return r.support(ctx, p, orgID, err)
+		}
+		return g, err
 	}
+}
+
+// SECURITY: a non-member holds the read permissions, over every project of the org, only in a read-only scope, during a live support visit to this org, and only while still staff.
+func (r *Resolver) support(ctx context.Context, p session.Principal, orgID uuid.UUID, refused error) (grant, error) {
+	tc, err := tenant.From(ctx)
+	if err != nil || !tc.ReadOnly || r.staff == nil || !p.Support.Live(orgID, time.Now()) {
+		return grant{}, refused
+	}
+	staff, err := r.staff.IsStaff(ctx, p.UserID)
+	if err != nil {
+		return grant{}, &authn.UnavailableError{Cause: fmt.Errorf("authz: staff check of %s: %w", p.UserID, err)}
+	}
+	if !staff {
+		return grant{}, refused
+	}
+	return grant{perms: reads(), member: session.Grant{OrgID: orgID, All: true}}, nil
+}
+
+func reads() []Permission {
+	return slices.DeleteFunc(all(), func(p Permission) bool { return !strings.HasSuffix(string(p), ":read") })
 }
 
 // SECURITY: a key acts for its creator, so it holds no more than the creator's current role; a key with no recorded creator holds what its scopes admit.

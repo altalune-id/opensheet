@@ -21,13 +21,28 @@ The full table lives in `docs/errors/opensheet.md`.
 | `409`  | Conflict                                     | Duplicate id (`SHT012`), or `Idempotency-Key` replayed with a different body. |
 | `412`  | Precondition failed                          | `If-Match` is stale (`SHT030`) — re-read and retry.                           |
 | `413`  | Body too large                               | `SHT007`/`SHT028` — split the batch.                                          |
-| `429`  | Google's rate limit                          | Honour `Retry-After`. Cache harder; purge less.                               |
+| `429`  | Rate limited (`RTL001`) or Google's limit    | Honour `Retry-After`. Cache harder; purge less. See rate limits below.        |
 | `502`  | Google unavailable                           | Retry with backoff.                                                           |
 | `503`  | Credential check unavailable (`TKN002`)      | Retry with backoff. The key or token was not judged.                          |
 
 **A `401` is only ever an access token problem.** An expired token is `TKN001`, an invalid one
 `GEN002`, each with `WWW-Authenticate: Bearer error="invalid_token"`. A bad or missing API key is
 still `404` — do not wait for a `401` to detect a bad key.
+
+## Rate limits
+
+`429` with `RTL001` and `Retry-After` (seconds) when a budget runs out. Wait that long; do not retry sooner.
+
+| Budget                  | Default                              | Spent by                                                   |
+| ----------------------- | ------------------------------------ | ---------------------------------------------------------- |
+| Per key or person       | 60 requests per minute, burst 20     | every authenticated request                                |
+| Per org                 | 300 requests per minute, burst 60    | every authenticated request, across all its keys           |
+| Per Google credential   | 30 Google calls per minute, burst 10 | reads that miss the cache, writes, tab listing, publishing |
+| Google calls per org    | 30 per minute, burst 10              | the same calls, across all the org's credentials           |
+| Public sheet reads (IP) | 60 per minute, burst 30              | reads of a public sheet without a credential               |
+| Failed credentials (IP) | 30 per minute                        | requests whose key or token is refused or rate limited     |
+
+Cached reads spend no Google budget. A read refused by a Google budget is served stale, with `X-Opensheet-Stale`, when a snapshot exists. Minting more keys does not buy throughput: the org budget is shared.
 
 ## The 404 mask
 

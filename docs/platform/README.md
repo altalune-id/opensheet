@@ -144,7 +144,7 @@ One port, several backends, one factory. Reference: `internal/platform/session/`
 
 Every primitive is one field on `platform.Kernel` (`internal/platform/platform.go`): `Pool`,
 `PgConn`, `Log`, `Reporter`, `Sessions`, `Sealer`, `Verifier`, `Mail`, `AltAuth`, `Tracer`,
-`Meter`, `Notify`, `Nano`, `Caps`, `Outbox`, `Queue`, plus an unexported `closers []io.Closer`.
+`Meter`, `Notify`, `Nano`, `Caps`, `Outbox`, `Queue`, `RateLimit`, plus an unexported `closers []io.Closer`.
 
 - **`Kernel.Queue` is never nil.** It is `queue.Disabled(log)` when `queue.enabled=false`, so a
   service calls `Submit` unconditionally. Boot adds it with `AddCloser` right after `Connect`, so
@@ -166,6 +166,39 @@ flowchart TB
 ```
 
 Exit is code 0: `context.Canceled` maps to `ExitOK` in `internal/cli/exit.go`.
+
+## Rate limits
+
+`internal/platform/ratelimit` counts with GCRA in the in-process `memory` store on
+`Kernel.RateLimit`, so limits are per instance and reset on restart. Every refusal is `RTL001`
+with `Retry-After` and a warn log naming the rule and subject. `rateLimit.enabled: false` turns
+every rule below off; the daily invite cap is a plan limit (`org.invites_daily`) and stays on.
+
+| Rule                | Subject                       | Budget                     | Where                                                       |
+| ------------------- | ----------------------------- | -------------------------- | ----------------------------------------------------------- |
+| `auth-fail-ip`      | client IP                     | 30 failures per minute     | control plane, data plane and MCP, before authn             |
+| `api-principal`     | key or person                 | 60 per minute, burst 20    | after authn on every API surface                            |
+| `api-org`           | org                           | 300 per minute, burst 60   | after authn, or once the org is bound, on every API surface |
+| `google-credential` | Google credential             | 30 per minute, burst 10    | `credential.Service.TokenSourceFor`                         |
+| `google-org`        | org                           | 30 per minute, burst 10    | `credential.Service.TokenSourceFor`                         |
+| `google-project`    | the whole instance            | 240 per minute, burst 60   | `TokenSourceFor`, connected Google accounts only            |
+| `public-read-ip`    | client IP                     | 60 per minute, burst 30    | data plane, anonymous reads of a public sheet               |
+| `org.invites_daily` | org, from `invite.sent` audit | limit key, 20 per 24 hours | `invite.SendWorkflow`, under the org's limit lock           |
+| `invite-recipient`  | org and address, plus tag cut | 5 per 24 hours             | `invite.SendWorkflow`                                       |
+
+The client IP is the `http.trustedProxyHops`-th `X-Forwarded-For` entry from the right, else
+the connection address; an IPv6 client is keyed by its /64. `auth-fail-ip` lives in its own
+store, `Kernel.AuthFailures`, which lets a new key through when full. Every request carrying a
+credential in `Authorization` or `X-API-Key` holds one token while in flight and gets it back
+unless the request ended refused: a bad credential, an outage, a suspended person or a rate-limit
+refusal (`ratelimit.NoteFailedCredential`, called by `authn.Throttled` and the data plane
+authorizer), or the caller hung up, so the status code never decides: gRPC answers 200 and the
+data plane answers the masked `404`. A real API key whose creator is suspended gets the masked
+answer but its token back (`ratelimit.NoteGenuineCredential`). A person with no active org is
+charged `api-org` when the control plane binds the org. The Google and org buckets are keyed by
+credential and org, never by caller. `google-project` counts connected Google accounts only: they
+share the instance's OAuth client, while a service account bills its own Google Cloud project. A cached read never reaches `TokenSourceFor`, so it spends no Google budget;
+concurrent misses on one tab spend it once, and a refused budget serves the stale snapshot when one exists.
 
 ## Adding a primitive
 

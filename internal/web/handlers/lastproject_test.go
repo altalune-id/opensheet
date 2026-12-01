@@ -30,7 +30,7 @@ func TestShell_LastProjectOutsideReachIgnored(t *testing.T) {
 	root := httptest.NewRequest(http.MethodGet, "/", nil)
 	orgStore, projStore := fakes.NewOrg(), fakes.NewProject()
 	orgs := org.NewService(orgStore, capabilities.Capabilities{}, log, unexpected, fakes.UnitOfWork)
-	projects := project.NewService(projStore, log, unexpected)
+	projects := project.NewService(projStore, log, unexpected, fakes.UnitOfWork)
 
 	owner, member := uuid.New(), uuid.New()
 	acme, err := org.NewOrg("acme", "Acme", owner)

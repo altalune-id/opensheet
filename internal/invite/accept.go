@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/tenant"
 )
 
@@ -72,6 +73,9 @@ type AcceptWorkflow struct {
 	orgs       orgStore
 	clock      func() time.Time
 	uow        tenant.UnitOfWork
+	limits     Limiter
+	counter    MemberCounter
+	audit      audit.Recording
 	log        *slog.Logger
 	unexpected apperror.UnexpectedFunc
 }
@@ -143,7 +147,8 @@ func (w *AcceptWorkflow) Execute(ctx context.Context, req AcceptRequest) (*Accep
 		return nil, err
 	}
 
-	if _, err := w.orgs.ByID(ctx, inv.OrgID); err != nil {
+	o, err := w.orgs.ByID(ctx, inv.OrgID)
+	if err != nil {
 		span.RecordError(err)
 		return nil, w.unexpected(ctx, "invite.Accept: org lookup", fmt.Errorf("invite.Accept: org lookup: %w", err), "org_id", inv.OrgID)
 	}
@@ -157,6 +162,9 @@ func (w *AcceptWorkflow) Execute(ctx context.Context, req AcceptRequest) (*Accep
 		case err == nil:
 			m = existing
 		case IsMembershipMissingError(err):
+			if err := w.checkJoin(tctx, usr.ID, o); err != nil {
+				return err
+			}
 			if err := w.orgs.SaveMembership(tctx, m); err != nil {
 				span.RecordError(err)
 				return w.unexpected(ctx, "invite.Accept: save membership", fmt.Errorf("invite.Accept: save membership: %w", err),
@@ -172,7 +180,7 @@ func (w *AcceptWorkflow) Execute(ctx context.Context, req AcceptRequest) (*Accep
 			return w.unexpected(ctx, "invite.Accept: save invite", fmt.Errorf("invite.Accept: save invite: %w", err),
 				"invite_id", inv.ID)
 		}
-		return nil
+		return record(tctx, w.audit, inviteEvent("invite.accepted", inv))
 	})
 	if err != nil {
 		return nil, err

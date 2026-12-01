@@ -30,10 +30,11 @@ func (h *osHarness) seedSpreadsheet(orgID, projectID uuid.UUID) *spreadsheet.Spr
 
 func TestSpreadsheet_CreateGetListUpdateDelete_HappyPath(t *testing.T) {
 	orgID := uuid.New()
-	h := newOSHarness(t, humanPrincipal(orgID))
+	p := humanPrincipal(orgID)
+	h := newOSHarness(t, p)
 	proj := h.seedProject(orgID)
 	client := h.spreadsheetClient()
-	credID := uuid.New()
+	credID := h.seedCredential(orgID, proj.ID, p.UserID)
 
 	create := connect.NewRequest(&spreadsheetv1.CreateRequest{
 		ProjectId:    proj.ID.String(),
@@ -74,7 +75,7 @@ func TestSpreadsheet_CreateGetListUpdateDelete_HappyPath(t *testing.T) {
 		t.Fatalf("spreadsheets len = %d, want 1", n)
 	}
 
-	newTitle, newCred := "Q1 prices", uuid.New().String()
+	newTitle, newCred := "Q1 prices", h.seedCredential(orgID, proj.ID, p.UserID).String()
 	update := connect.NewRequest(&spreadsheetv1.UpdateRequest{
 		ProjectId:     proj.ID.String(),
 		SpreadsheetId: made.GetId(),
@@ -231,12 +232,15 @@ func TestSpreadsheet_List_MissingPrincipal_ReturnsUnauthenticated(t *testing.T) 
 
 func TestSpreadsheet_Create_APIKeyPrincipal_Succeeds(t *testing.T) {
 	orgID := uuid.New()
-	h := newOSHarness(t, keyPrincipal(orgID))
+	p := keyPrincipal(orgID)
+	p.KeyOwnerID = uuid.New()
+	h := newOSHarness(t, p)
+	seedActiveMember(t, h.orgs, session.Principal{UserID: p.KeyOwnerID, ActiveOrgID: orgID})
 	proj := h.seedProject(orgID)
 
 	req := connect.NewRequest(&spreadsheetv1.CreateRequest{
 		ProjectId:    proj.ID.String(),
-		CredentialId: uuid.New().String(),
+		CredentialId: h.seedCredential(orgID, proj.ID, p.KeyOwnerID).String(),
 		GoogleFileId: googleFileID,
 		Title:        "Prices",
 	})
@@ -248,12 +252,13 @@ func TestSpreadsheet_Create_APIKeyPrincipal_Succeeds(t *testing.T) {
 
 func TestSpreadsheet_Create_FileGoogleHides_IsRefusedAndSavesNothing(t *testing.T) {
 	orgID := uuid.New()
-	h := newOSHarness(t, humanPrincipal(orgID))
+	p := humanPrincipal(orgID)
+	h := newOSHarness(t, p)
 	proj := h.seedProject(orgID)
 
 	req := connect.NewRequest(&spreadsheetv1.CreateRequest{
 		ProjectId:    proj.ID.String(),
-		CredentialId: uuid.New().String(),
+		CredentialId: h.seedCredential(orgID, proj.ID, p.UserID).String(),
 		GoogleFileId: hiddenFileID,
 		Title:        "Hidden",
 	})

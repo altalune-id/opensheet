@@ -10,12 +10,14 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/controlplane"
 	"altalune.id/opensheet/internal/dataplane"
 	i18npkg "altalune.id/opensheet/internal/i18n"
 	"altalune.id/opensheet/internal/ingest"
+	"altalune.id/opensheet/internal/legal"
 	"altalune.id/opensheet/internal/platform"
 	"altalune.id/opensheet/internal/platform/authn"
 	"altalune.id/opensheet/internal/platform/capabilities"
@@ -58,20 +60,21 @@ func buildDataHandler(cfg *config.Config, caps capabilities.Capabilities, slogge
 	}
 	authz, challenge := dataAuthorizer(cfg, s, verifier)
 	return dataplane.NewSheetHandler(dataplane.SheetHandlerParams{
-		BasePath:   cfg.HTTP.BasePath,
-		Orgs:       orgServiceForDataplane{svc: s.Orgs},
-		Projects:   projectServiceForDataplane{svc: s.Projects},
-		Sheets:     sheetsForData{svc: s.Sheets},
-		Reader:     s.Read,
-		Inspector:  s.Read,
-		Purger:     s.Sheets,
-		Writer:     s.Write,
-		Tabs:       s.Spreadsheets,
-		Authz:      authz,
-		Caps:       caps,
-		DefaultTTL: cfg.Cache.DefaultTTL,
-		Challenge:  challenge,
-		Log:        slogger,
+		BasePath:    cfg.HTTP.BasePath,
+		Orgs:        orgServiceForDataplane{svc: s.Orgs},
+		Projects:    projectServiceForDataplane{svc: s.Projects},
+		Sheets:      sheetsForData{svc: s.Sheets},
+		Reader:      s.Read,
+		Inspector:   s.Read,
+		Purger:      s.Sheets,
+		Writer:      s.Write,
+		Tabs:        s.Spreadsheets,
+		Authz:       throttledDataplane(authz, s.Throttle),
+		Caps:        caps,
+		DefaultTTL:  cfg.Cache.DefaultTTL,
+		Challenge:   challenge,
+		PublicLimit: publicReadLimit(cfg.HTTP.TrustedProxyHops, s.Throttle),
+		Log:         slogger,
 	})
 }
 
@@ -114,6 +117,7 @@ func buildWebHandler(d webHandlerDeps) (handler http.Handler, routes []string, e
 	deps.I18n = d.Bundle
 	deps.Authz = svcs.Authz
 	deps.Roles = svcs.Roles
+	deps.TermsUpdatedAt = termsUpdatedAt(cfg, slogger)
 
 	authHandler := webhandlers.NewAuthHandler(deps, svcs.Auth, svcs.Users, svcs.Orgs, svcs.Projects, kernel.AltAuth, d.Required)
 	onboardingHandler := webhandlers.NewOnboardingHandler(deps, svcs.Users)
@@ -131,6 +135,15 @@ func buildWebHandler(d webHandlerDeps) (handler http.Handler, routes []string, e
 	welcomeHandler := webhandlers.NewWelcomeHandler(deps, svcs.Users)
 	signupHandler := webhandlers.NewSignupHandler(deps, svcs.Users, svcs.Orgs, svcs.Projects)
 	legalHandler := webhandlers.NewLegalHandler(deps)
+	adminHandler := webhandlers.NewAdminHandler(deps, webhandlers.AdminDeps{
+		Directory:   svcs.UserStore,
+		Audit:       svcs.Audit,
+		Recording:   svcs.audited,
+		Limits:      svcs.Limits,
+		ProjectList: svcs.ProjectStore,
+		Notify:      supportNotify(kernel.Queue, svcs.OrgStore, svcs.mail),
+		Suspender:   svcs.Users,
+	})
 
 	errTmpl := webmw.LogError{Log: slogger}
 	cop, err := buildCrossOrigin(cfg.HTTP.BaseURL)
@@ -158,6 +171,7 @@ func buildWebHandler(d webHandlerDeps) (handler http.Handler, routes []string, e
 			welcomeHandler,
 			signupHandler,
 			legalHandler,
+			adminHandler,
 		}, opensheetConsoleHandlers(deps, svcs)...)),
 		APIHandler:       d.APIHandler,
 		DataHandler:      d.DataHandler,
@@ -244,17 +258,23 @@ func surfaceChains(
 				UserLookup: sessionLocaleLookup,
 			}),
 			webhandlers.OnboardingGate(cfg.HTTP.BasePath, required),
-			webhandlers.WelcomeGate(cfg.HTTP.BasePath, cfg.Compliance.RequireAcceptance),
+			webhandlers.WelcomeGate(cfg.HTTP.BasePath, cfg.Compliance.RequireAcceptance, termsUpdatedAt(cfg, slogger)),
 		}),
-		Control: edge,
+		Control: slices.Concat(edge, []web.Middleware{
+			credentialGate(cfg, kernel, "resource_exhausted", nil, controlLimited),
+			orgCharge(cfg, kernel),
+		}),
 		Data: slices.Concat(edge, []web.Middleware{
 			webmw.RecoverJSON(reporter.Unexpected),
+			credentialGate(cfg, kernel, apperror.CodeRateLimited, dataplaneLimitedBody, nil),
 		}),
 		Ingest: slices.Concat(edge, []web.Middleware{
 			webmw.RecoverJSON(reporter.Unexpected),
 		}),
 		MCP: slices.Concat(edge, []web.Middleware{
 			webmw.RecoverJSON(reporter.Unexpected),
+			credentialGate(cfg, kernel, apperror.CodeRateLimited, mcpLimitedBody, nil),
+			orgCharge(cfg, kernel),
 		}),
 	}
 }
@@ -326,4 +346,17 @@ func cspOptions(cfg *config.Config) webmw.CSPOptions {
 	}
 	opts.ExtraFormAction = append(opts.ExtraFormAction, opensheetFormAction(cfg)...)
 	return opts
+}
+
+// NOTE: external terms carry no date opensheet can read, so only first acceptance is asked.
+func termsUpdatedAt(cfg *config.Config, log *slog.Logger) time.Time {
+	if strings.TrimSpace(cfg.Compliance.TermsURL) != "" {
+		return time.Time{}
+	}
+	doc, err := legal.Terms()
+	if err != nil {
+		log.Error("boot: terms document failed to parse; re-acceptance disabled", "err", err)
+		return time.Time{}
+	}
+	return doc.UpdatedAt
 }

@@ -16,6 +16,9 @@ import (
 const brandName = "OpenSheet"
 
 func (d Deps) remember(sc ProjectScope) {
+	if authz.SupportVisit(sc.req.Context()) {
+		return
+	}
 	p := sc.principal
 	if p.ActiveOrgID == sc.org.ID && p.ActiveProjectID == sc.project.ID && p.LastProjectID == sc.project.ID {
 		return

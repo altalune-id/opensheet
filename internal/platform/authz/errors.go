@@ -118,3 +118,56 @@ func IsLastOwnerError(err error) bool {
 	_, ok := errors.AsType[*LastOwnerError](err)
 	return ok
 }
+
+// SupportReasonRequiredError refuses a support visit opened without a reason.
+type SupportReasonRequiredError struct{}
+
+func (*SupportReasonRequiredError) Error() string { return "authz: support visit needs a reason" }
+
+// ToAppError maps SupportReasonRequiredError to SUP001 InvalidArgument.
+func (*SupportReasonRequiredError) ToAppError() *apperror.AppError {
+	return apperror.New(apperror.CodeSupportReasonRequired, bundle().For(i18n.EnUS).T("authz.support_reason_required"), codes.InvalidArgument,
+		&apperrorv1.ErrorDetail{Code: apperror.CodeSupportReasonRequired})
+}
+
+// IsSupportReasonRequiredError reports whether err's tree contains a *SupportReasonRequiredError.
+func IsSupportReasonRequiredError(err error) bool {
+	_, ok := errors.AsType[*SupportReasonRequiredError](err)
+	return ok
+}
+
+// SupportReadOnlyError refuses a change attempted during a read-only support visit.
+type SupportReadOnlyError struct{}
+
+func (*SupportReadOnlyError) Error() string { return "authz: support visit is read-only" }
+
+// ToAppError maps SupportReadOnlyError to SUP004 PermissionDenied.
+func (*SupportReadOnlyError) ToAppError() *apperror.AppError {
+	return apperror.New(apperror.CodeSupportReadOnly, bundle().For(i18n.EnUS).T("authz.support_read_only"), codes.PermissionDenied,
+		&apperrorv1.ErrorDetail{Code: apperror.CodeSupportReadOnly})
+}
+
+// IsSupportReadOnlyError reports whether err's tree contains a *SupportReadOnlyError.
+func IsSupportReadOnlyError(err error) bool {
+	_, ok := errors.AsType[*SupportReadOnlyError](err)
+	return ok
+}
+
+// SupportHiddenError refuses Google user data, such as sheet rows, titles or account emails, during a support visit.
+type SupportHiddenError struct{}
+
+func (*SupportHiddenError) Error() string {
+	return "authz: Google user data is hidden during a support visit"
+}
+
+// ToAppError maps SupportHiddenError to SUP005 PermissionDenied.
+func (*SupportHiddenError) ToAppError() *apperror.AppError {
+	return apperror.New(apperror.CodeSupportHidden, bundle().For(i18n.EnUS).T("authz.support_hidden"), codes.PermissionDenied,
+		&apperrorv1.ErrorDetail{Code: apperror.CodeSupportHidden})
+}
+
+// IsSupportHiddenError reports whether err's tree contains a *SupportHiddenError.
+func IsSupportHiddenError(err error) bool {
+	_, ok := errors.AsType[*SupportHiddenError](err)
+	return ok
+}

@@ -11,6 +11,7 @@ import (
 	"altalune.id/opensheet/gworkspace/gsheet"
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/gwerr"
+	"altalune.id/opensheet/internal/limits"
 	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/platform/tenant"
 )
@@ -47,6 +48,8 @@ type PublishedSheet struct {
 type publisher interface {
 	Publish(ctx context.Context, spreadsheetID uuid.UUID, tab, slug string) (PublishedSheet, error)
 	ValidSlug(slug string) error
+	// PublishAllowed refuses publishing n more sheets in the caller's project past its limit.
+	PublishAllowed(ctx context.Context, n int64) error
 }
 
 // ProvisionWorkflow creates a Google spreadsheet, registers it under an idempotency key and publishes its tabs.
@@ -109,13 +112,24 @@ func (w *ProvisionWorkflow) Run(ctx context.Context, req ProvisionRequest) (*Spr
 	if sp != nil {
 		credentialID = sp.CredentialID
 	}
+	foreign, err := w.spreadsheets.checkBind(ctx, credentialID)
+	if err != nil {
+		span.RecordError(err)
+		return nil, nil, err
+	}
+	if sp == nil {
+		if err := w.createAllowed(ctx, tc, int64(len(req.Tabs))); err != nil {
+			span.RecordError(err)
+			return nil, nil, err
+		}
+	}
 	writer, err := w.writer(ctx, credentialID)
 	if err != nil {
 		span.RecordError(err)
 		return nil, nil, err
 	}
 	if sp == nil {
-		sp, err = w.create(ctx, tc, writer, req)
+		sp, err = w.create(ctx, tc, writer, req, foreign)
 		if err != nil {
 			span.RecordError(err)
 			return nil, nil, err
@@ -135,6 +149,17 @@ func (w *ProvisionWorkflow) Run(ctx context.Context, req ProvisionRequest) (*Spr
 		sheets = append(sheets, ps)
 	}
 	return sp, sheets, nil
+}
+
+// NOTE: a new file's spreadsheet and every tab's sheet are checked before Google creates anything; the saves check again under the lock.
+func (w *ProvisionWorkflow) createAllowed(ctx context.Context, tc tenant.Context, tabs int64) error {
+	if err := w.spreadsheets.registerAllowed(ctx, tc); err != nil {
+		return err
+	}
+	if err := w.pub.PublishAllowed(ctx, tabs); err != nil {
+		return w.passthrough(ctx, "spreadsheet.Provision: sheet limit", err)
+	}
+	return nil
 }
 
 func (w *ProvisionWorkflow) existing(ctx context.Context, tc tenant.Context, key string) (*Spreadsheet, error) {
@@ -161,7 +186,7 @@ func (w *ProvisionWorkflow) writer(ctx context.Context, credentialID uuid.UUID) 
 	return writer, nil
 }
 
-func (w *ProvisionWorkflow) create(ctx context.Context, tc tenant.Context, writer *gsheet.Writer, req ProvisionRequest) (*Spreadsheet, error) {
+func (w *ProvisionWorkflow) create(ctx context.Context, tc tenant.Context, writer *gsheet.Writer, req ProvisionRequest, foreign bool) (*Spreadsheet, error) {
 	titles := make([]string, len(req.Tabs))
 	for i, tab := range req.Tabs {
 		titles[i] = strings.TrimSpace(tab.Title)
@@ -177,7 +202,11 @@ func (w *ProvisionWorkflow) create(ctx context.Context, tc tenant.Context, write
 	}
 	sp.ProvisionKey = req.IdempotencyKey
 	sp.Writable = true
-	saveErr := w.spreadsheets.save(ctx, tc, sp, "spreadsheet.Provision: save")
+	saveErr := w.spreadsheets.saveNew(ctx, tc, sp, "spreadsheet.Provision: save", append(bindEvents(sp, foreign), writesEvent(sp.ID, sp.ProjectID, true))...)
+	if limits.IsReachedError(saveErr) {
+		w.discard(ctx, tc, writer, fileID)
+		return nil, saveErr
+	}
 	if !IsAlreadyExistsError(saveErr) {
 		return sp, saveErr
 	}
@@ -191,6 +220,13 @@ func (w *ProvisionWorkflow) create(ctx context.Context, tc tenant.Context, write
 	w.log.WarnContext(ctx, "spreadsheet: provision lost a same-key race; a Google file is orphaned",
 		"org_id", tc.OrgID, "project_id", tc.ProjectID, "orphan_file_id", fileID)
 	return winner, nil
+}
+
+func (w *ProvisionWorkflow) discard(ctx context.Context, tc tenant.Context, writer *gsheet.Writer, fileID string) {
+	if err := writer.DeleteFile(ctx, fileID); err != nil {
+		w.log.WarnContext(ctx, "spreadsheet: provision refused after Google created the file; the file is orphaned",
+			"org_id", tc.OrgID, "project_id", tc.ProjectID, "orphan_file_id", fileID, "error", err)
+	}
 }
 
 func (w *ProvisionWorkflow) writeHeaders(ctx context.Context, writer *gsheet.Writer, fileID string, tabs []ProvisionTab) error {

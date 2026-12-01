@@ -51,3 +51,6 @@ func MaskKey(key string) string { return maskKey(key) }
 
 // SheetDisplayName returns the name the console shows for a sheet.
 func SheetDisplayName(sh *sheet.Sheet) string { return sheetName(sh) }
+
+// ActivityLimitLabelKey returns the label key the activity page shows for a limit key.
+func ActivityLimitLabelKey(key string) string { return activityLimitKey(key) }

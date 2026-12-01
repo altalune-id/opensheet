@@ -11,6 +11,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/limits"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/platform/tenant"
 )
@@ -33,6 +35,9 @@ type Service struct {
 	attempts   IdempotencyStore
 	publish    *PublishWorkflow
 	invalidate invalidator
+	limits     limits.Checker
+	uow        tenant.UnitOfWork
+	audit      audit.Recording
 }
 
 // NewService binds the service to its dependencies.
@@ -56,6 +61,9 @@ func NewService(
 		attempts:   attempts,
 		publish:    publish,
 		invalidate: invalidator{queue: o.queue, unexpected: unexpected},
+		limits:     o.limits,
+		uow:        o.uow,
+		audit:      o.audit,
 	}
 }
 
@@ -121,6 +129,11 @@ func (s *Service) create(ctx context.Context, req CreateRequest, checkEnableWrit
 			"org_id", tc.OrgID, "project_id", tc.ProjectID, "slug", req.Slug)
 	}
 
+	if err := s.PublishAllowed(ctx, 1); err != nil {
+		span.RecordError(err)
+		return nil, err
+	}
+
 	// SECURITY: publish fails closed — a Google failure creates nothing, so the id contract cannot be skipped under load.
 	state, _, err := s.publish.Validate(ctx, req.SpreadsheetID, req.Tab)
 	if err != nil {
@@ -134,13 +147,9 @@ func (s *Service) create(ctx context.Context, req CreateRequest, checkEnableWrit
 	sh.SoftDelete = state.SoftDelete
 	sh.HeaderColumns = state.HeaderColumns
 
-	if err := s.store.Save(ctx, sh); err != nil {
-		if IsAlreadyExistsError(err) {
-			return nil, err
-		}
+	if err := s.saveNew(ctx, tc, sh); err != nil {
 		span.RecordError(err)
-		return nil, s.unexpected(ctx, "sheet.Create: save", err,
-			"org_id", tc.OrgID, "project_id", tc.ProjectID, "slug", req.Slug)
+		return nil, err
 	}
 	span.SetAttributes(attribute.String("sheet.id", sh.ID.String()))
 	return sh, nil
@@ -176,7 +185,11 @@ func (s *Service) ByID(ctx context.Context, id uuid.UUID) (*Sheet, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.loadScoped(ctx, span, tc, id, "sheet.ByID")
+	sh, err := s.loadScoped(ctx, span, tc, id, "sheet.ByID")
+	if err != nil {
+		return nil, err
+	}
+	return redacted(ctx, sh)[0], nil
 }
 
 // BySlug returns the sheet published under slug in the caller's project scope.
@@ -203,7 +216,7 @@ func (s *Service) BySlug(ctx context.Context, slug string) (*Sheet, error) {
 		return nil, s.unexpected(ctx, "sheet.BySlug: bySlug", err,
 			"org_id", tc.OrgID, "project_id", tc.ProjectID, "slug", slug)
 	}
-	return sh, nil
+	return redacted(ctx, sh)[0], nil
 }
 
 // List returns every sheet in the caller's project scope.
@@ -230,7 +243,7 @@ func (s *Service) List(ctx context.Context) ([]*Sheet, error) {
 		return nil, s.unexpected(ctx, "sheet.List: list", err,
 			"org_id", tc.OrgID, "project_id", tc.ProjectID)
 	}
-	return out, nil
+	return redacted(ctx, out...), nil
 }
 
 // Update applies the non-nil fields of in to the identified sheet.
@@ -286,16 +299,28 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, in UpdateInput) (*Sh
 	if in.Tab != nil {
 		sh.Retab(*in.Tab)
 	}
+	writesChanged := writableAfter != sh.Writable
 	if in.Writable != nil {
 		sh.SetWritable(*in.Writable)
 	}
 
-	if err := s.store.Save(ctx, sh); err != nil {
-		if IsAlreadyExistsError(err) {
-			return nil, err
+	save := func(ctx context.Context) error {
+		if err := s.store.Save(ctx, sh); err != nil {
+			if IsAlreadyExistsError(err) {
+				return err
+			}
+			span.RecordError(err)
+			return s.unexpected(ctx, "sheet.Update: save", err, "sheet_id", id)
 		}
-		span.RecordError(err)
-		return nil, s.unexpected(ctx, "sheet.Update: save", err, "sheet_id", id)
+		return nil
+	}
+	if writesChanged {
+		err = s.audit.Do(ctx, func(ctx context.Context) (audit.Event, error) { return writesEvent(sh), save(ctx) })
+	} else {
+		err = save(ctx)
+	}
+	if err != nil {
+		return nil, err
 	}
 	s.dropSnapshots(ctx, "sheet.Update", id)
 	return sh, nil

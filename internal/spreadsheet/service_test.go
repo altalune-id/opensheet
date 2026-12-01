@@ -90,6 +90,7 @@ func newFullSvc(
 	clients gsheet.Factory,
 	writeTokens spreadsheet.TokenSources,
 	writers gsheet.WriterFactory,
+	opts ...spreadsheet.Option,
 ) (*spreadsheet.Service, *int) {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -99,7 +100,7 @@ func newFullSvc(
 		return apperror.New(apperror.CodeUnexpectedError, err.Error(), codes.Internal,
 			&apperrorv1.ErrorDetail{Code: apperror.CodeUnexpectedError}).WithCause(err)
 	}
-	return spreadsheet.NewService(store, log, unexpected, tokens, clients, writeTokens, writers), &calls
+	return spreadsheet.NewService(store, log, unexpected, tokens, clients, writeTokens, writers, opts...), &calls
 }
 
 func newSvc(t *testing.T, store spreadsheet.Store, tokens spreadsheet.TokenSources, clients gsheet.Factory) (*spreadsheet.Service, *int) {
@@ -107,9 +108,9 @@ func newSvc(t *testing.T, store spreadsheet.Store, tokens spreadsheet.TokenSourc
 	return newFullSvc(t, store, tokens, clients, &fakeTokenSources{}, writerFactoryFor(t, "http://127.0.0.1:1"))
 }
 
-func newWriteSvc(t *testing.T, store spreadsheet.Store, writeTokens spreadsheet.TokenSources, writers gsheet.WriterFactory) (*spreadsheet.Service, *int) {
+func newWriteSvc(t *testing.T, store spreadsheet.Store, writeTokens spreadsheet.TokenSources, writers gsheet.WriterFactory, opts ...spreadsheet.Option) (*spreadsheet.Service, *int) {
 	t.Helper()
-	return newFullSvc(t, store, &fakeTokenSources{}, factoryFor(t, "http://127.0.0.1:1"), writeTokens, writers)
+	return newFullSvc(t, store, &fakeTokenSources{}, factoryFor(t, "http://127.0.0.1:1"), writeTokens, writers, opts...)
 }
 
 const readableTabsBody = `{"properties":{"title":"Prices"},"sheets":[{"properties":{"title":"Q1"}}]}`

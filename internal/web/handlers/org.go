@@ -44,14 +44,18 @@ func (h *OrgHandler) GetList(w http.ResponseWriter, r *http.Request) {
 
 // GetNew renders /orgs/new.
 func (h *OrgHandler) GetNew(w http.ResponseWriter, r *http.Request) {
-	if _, ok := h.requireAuth(w, r); !ok {
+	p, ok := h.requireAuth(w, r)
+	if !ok {
 		return
 	}
 	if !h.Caps.OrgCreation {
 		h.ErrorPage(w, r, http.StatusForbidden, "Not allowed", "Organization creation is disabled in this deployment.")
 		return
 	}
-	Render(w, r, templates.OrgNewLayout(h.Layout(r, "Create organization", web.ActiveNav{Scope: web.NavScopeOrg}), templates.OrgNewView{Slug: slugs.Generate()}))
+	v := templates.OrgNewView{Slug: slugs.Generate()}
+	v.Error, v.ErrorCode = h.limitBlocked(r, h.Orgs.CreateAllowed(r.Context(), p.UserID), "web org: create allowed")
+	v.Blocked = v.Error != ""
+	Render(w, r, templates.OrgNewLayout(h.Layout(r, "Create organization", web.ActiveNav{Scope: web.NavScopeOrg}), v))
 }
 
 // PostCreate handles POST /orgs (org creation is capability-gated).
@@ -428,15 +432,19 @@ func (h *OrgHandler) renderNewErr(w http.ResponseWriter, r *http.Request, slug, 
 		slug = slugs.Generate()
 	}
 	msg := err.Error()
+	status := http.StatusOK
 	switch {
 	case org.IsAlreadyExistsError(err):
 		msg = "Slug is already taken."
 	case org.IsCreationDisabledError(err):
 		msg = "Organization creation is disabled."
 	}
-	Render(w, r, templates.OrgNewLayout(
+	if limitMsg, ok := h.limitMessage(r.Context(), err); ok {
+		msg, status = limitMsg, http.StatusUnprocessableEntity
+	}
+	RenderStatus(w, r, status, templates.OrgNewLayout(
 		h.Layout(r, "Create organization", web.ActiveNav{Scope: web.NavScopeOrg}),
-		templates.OrgNewView{Slug: slug, Name: name, Error: msg, ErrorCode: ErrorRef(err)},
+		templates.OrgNewView{Slug: slug, Name: name, Error: msg, ErrorCode: ErrorRef(err), Blocked: status == http.StatusUnprocessableEntity},
 	))
 }
 

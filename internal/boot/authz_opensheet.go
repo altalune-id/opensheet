@@ -25,8 +25,8 @@ type authzRoleSource struct {
 	roles rolePermissions
 }
 
-func newAuthzResolver(orgs orgMembers, roles rolePermissions) *authz.Resolver {
-	return authz.NewResolver(authzRoleSource{orgs: orgs, roles: roles})
+func newAuthzResolver(orgs orgMembers, roles rolePermissions, staff authz.StaffChecker) *authz.Resolver {
+	return authz.NewResolver(authzRoleSource{orgs: orgs, roles: roles}, authz.WithStaff(staff))
 }
 
 func (a authzRoleSource) CustomPermissions(ctx context.Context, roleID uuid.UUID) ([]authz.Permission, error) {

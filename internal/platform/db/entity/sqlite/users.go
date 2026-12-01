@@ -20,6 +20,8 @@ type Users struct {
 	TipsSeen        sqlite.ColumnString
 	LastProjectID   sqlite.ColumnString
 	TermsAcceptedAt sqlite.ColumnString
+	SuspendedAt     sqlite.ColumnString
+	LastSignInAt    sqlite.ColumnString
 	CreatedAt       sqlite.ColumnString
 	UpdatedAt       sqlite.ColumnString
 
@@ -43,9 +45,11 @@ func NewUsers(tablePrefix string) *Users {
 		tipsSeen        = sqlite.StringColumn("tips_seen")
 		lastProjectID   = sqlite.StringColumn("last_project_id")
 		termsAcceptedAt = sqlite.StringColumn("terms_accepted_at")
+		suspendedAt     = sqlite.StringColumn("suspended_at")
+		lastSignInAt    = sqlite.StringColumn("last_sign_in_at")
 		createdAt       = sqlite.StringColumn("created_at")
 		updatedAt       = sqlite.StringColumn("updated_at")
-		all             = sqlite.ColumnList{id, idpIssuer, idpSubject, email, name, avatarURL, passwordHash, isAdmin, locale, theme, colorMode, tipsSeen, lastProjectID, termsAcceptedAt, createdAt, updatedAt}
+		all             = sqlite.ColumnList{id, idpIssuer, idpSubject, email, name, avatarURL, passwordHash, isAdmin, locale, theme, colorMode, tipsSeen, lastProjectID, termsAcceptedAt, suspendedAt, lastSignInAt, createdAt, updatedAt}
 	)
 	return &Users{
 		Table:           sqlite.NewTable("", tablePrefix+"users", "users", all...),
@@ -63,6 +67,8 @@ func NewUsers(tablePrefix string) *Users {
 		TipsSeen:        tipsSeen,
 		LastProjectID:   lastProjectID,
 		TermsAcceptedAt: termsAcceptedAt,
+		SuspendedAt:     suspendedAt,
+		LastSignInAt:    lastSignInAt,
 		CreatedAt:       createdAt,
 		UpdatedAt:       updatedAt,
 		AllColumns:      all,

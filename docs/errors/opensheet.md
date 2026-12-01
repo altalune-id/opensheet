@@ -118,6 +118,47 @@ Both `401`s carry `WWW-Authenticate: Bearer error="invalid_token"` naming the AP
 | `ROL012` | `apperror.CodeProjectGrantEscalation` | Project Grant Escalation |
 | `ROL013` | `apperror.CodeRoleLastOwner`          | Role Last Owner          |
 
+`ROL001` also refuses binding a Google account to anyone but the member who connected it, owners included, and to an API key whose scopes do not admit `credentials:write`.
+
+## LIM — Limits
+
+| Code     | Constant                    | Meaning       |
+| -------- | --------------------------- | ------------- |
+| `LIM001` | `apperror.CodeLimitReached` | Limit Reached |
+
+`LIM001` is `FailedPrecondition`. Its detail carries `key`, `max` and `reason`; the message names the number, also for limits the console never shows.
+
+## RTL — Rate limits
+
+| Code     | Constant                   | Meaning      |
+| -------- | -------------------------- | ------------ |
+| `RTL001` | `apperror.CodeRateLimited` | Rate Limited |
+
+`RTL001` is `ResourceExhausted`: HTTP `429` with `Retry-After` in whole seconds on the data plane and MCP, a `Retry-After` Connect header on the control plane, exit code `9` in the CLI. It covers failed credentials per client IP, calls per key or person and per org, one Google credential's calls, and an org's daily invites.
+
+## USR — Users
+
+The template's `USR` codes are in [`README.md`](README.md#usr--users). opensheet adds:
+
+| Code     | Constant                          | Meaning              |
+| -------- | --------------------------------- | -------------------- |
+| `USR008` | `apperror.CodeUserSuspended`      | User Suspended       |
+| `USR009` | `apperror.CodeUserStaffProtected` | User Staff Protected |
+
+`USR008` is `PermissionDenied`: a suspended person sees it when they sign in or use their tokens, on every surface, a data-plane and MCP answer included; the message names the support address. Their API keys stop working with the masked answer for a bad key, so a key holder learns nothing about the account. `USR009` is `FailedPrecondition`: staff cannot suspend staff, themselves included.
+
+## SUP — Support visits
+
+| Code     | Constant                             | Meaning                 |
+| -------- | ------------------------------------ | ----------------------- |
+| `SUP001` | `apperror.CodeSupportReasonRequired` | Support Reason Required |
+| `SUP002` | `apperror.CodeSupportVisitExpired`   | Support Visit Expired   |
+| `SUP003` | `apperror.CodeSupportNotStaff`       | Support Not Staff       |
+| `SUP004` | `apperror.CodeSupportReadOnly`       | Support Read Only       |
+| `SUP005` | `apperror.CodeSupportHidden`         | Support Hidden          |
+
+A support visit is console-only and read-only. `SUP004` refuses a change during a visit; `SUP005` refuses a page or action that would show Google user data, before any Google call. `SUP002` and `SUP003` are reserved: an expired visit ends with a redirect to `/admin`, and a caller who is not staff gets the same 404 as a missing page.
+
 ## APK — API keys
 
 The template's `APK` codes are in [`README.md`](README.md#apk--api-keys). opensheet adds:

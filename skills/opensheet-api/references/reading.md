@@ -51,7 +51,8 @@ of silently returning everything.
 
 ## Caching
 
-Reads are served from a cached snapshot with a TTL set per sheet.
+Reads are served from a cached snapshot with a TTL set per sheet. The TTL is at least 30 seconds;
+a sheet saved with a lower TTL is read as 30.
 
 - `ETag` — pass back as `If-None-Match` to get `304` and skip the transfer.
 - `X-Opensheet-Stale: 1` — the snapshot is past its TTL and a refresh is in flight. The body

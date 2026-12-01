@@ -157,7 +157,7 @@ func newSheetsFixture(t *testing.T, tweak ...func(*capabilities.Capabilities)) *
 	sprdStore := fakes.NewSpreadsheet()
 	sprds := spreadsheet.NewService(sprdStore, discardLogger(), passthroughUnexpected(),
 		readScopedTokens{svc: creds}, clients,
-		writeScopedTokens{svc: creds}, writers)
+		writeScopedTokens{svc: creds}, writers, spreadsheet.WithBindGuard(creds))
 
 	snaps := fakes.NewSheetSnapshots()
 	sheetStore := fakes.NewSheet()
@@ -279,8 +279,9 @@ func (f *sheetsFixture) seedCredential(t *testing.T, kind credential.Kind, name 
 
 func (f *sheetsFixture) seedSpreadsheet(t *testing.T, credID uuid.UUID) *spreadsheet.Spreadsheet {
 	t.Helper()
-	sp, err := f.Sprds.Register(f.ctx(), credID, testFileID, "Q1 Report")
+	sp, err := spreadsheet.New(f.Org.ID, f.Project.ID, credID, testFileID, "Q1 Report")
 	require.NoError(t, err)
+	require.NoError(t, f.SprdStore.Save(context.Background(), sp))
 	f.Sources.Set(sp.ID, sheet.Source{GoogleFileID: sp.GoogleFileID, CredentialID: credID})
 	return sp
 }

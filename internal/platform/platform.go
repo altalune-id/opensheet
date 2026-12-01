@@ -16,6 +16,7 @@ import (
 	"altalune.id/opensheet/internal/platform/db"
 	"altalune.id/opensheet/internal/platform/outbox"
 	"altalune.id/opensheet/internal/platform/queue"
+	"altalune.id/opensheet/internal/platform/ratelimit/memory"
 	"altalune.id/opensheet/internal/platform/sealer"
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/platform/tenant"
@@ -47,6 +48,10 @@ type Kernel struct {
 	Outbox      outbox.Store
 	// Queue is always non-nil: Disabled(log) when queue.enabled is false.
 	Queue *queue.Client
+	// RateLimit is the in-process store every rate limit counts in; it is also the janitor worker that sweeps it.
+	RateLimit *memory.Store
+	// AuthFailures counts failed credentials per client IP; it fails open when full, so filling it cannot lock everyone out.
+	AuthFailures *memory.Store
 
 	closers []io.Closer
 }

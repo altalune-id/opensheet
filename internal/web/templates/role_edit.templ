@@ -23,6 +23,7 @@ type RoleEditView struct {
 	Stale       bool
 	Error       string
 	ErrorCode   string
+	Blocked     bool
 }
 
 func (v RoleEditView) action(d web.LayoutData) string {
@@ -61,7 +62,7 @@ templ RoleEditPage(d web.LayoutData, v RoleEditView) {
 		}
 		<form method="post" action={ templ.SafeURL(v.action(d)) } class="card border border-base-300 bg-base-100" novalidate>
 			<div class="card-body gap-4 p-4 sm:p-6">
-				<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true"></button>
+				<button type="submit" class="sr-only" tabindex="-1" aria-hidden="true" disabled?={ v.Blocked }></button>
 				if v.ID != "" {
 					<input type="hidden" name="version" value={ strconv.FormatInt(v.Version, 10) }/>
 				}
@@ -89,7 +90,7 @@ templ RoleEditPage(d web.LayoutData, v RoleEditView) {
 					</div>
 				</fieldset>
 				<div class="card-actions items-center gap-2 pt-2">
-					@AppButton(ButtonProps{Type: "submit", Label: d.Tr("role_edit.save")})
+					@AppButton(ButtonProps{Type: "submit", Label: d.Tr("role_edit.save"), Disabled: v.Blocked, Attrs: limitBlockedAttrs(v.Blocked)})
 					@AppButton(ButtonProps{Kind: ButtonGhost, Label: d.Tr("role_edit.cancel"), Href: d.Href("/orgs/" + v.OrgSlug + "/roles")})
 				</div>
 			</div>

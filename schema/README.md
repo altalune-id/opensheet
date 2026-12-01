@@ -11,8 +11,8 @@ domain interfaces — SQLite is dev/demo, Postgres is production.
 
 ```
 schema/
-├── migrations/postgres/    # 001_init … 023_user_prefs, VERSION
-├── migrations/sqlite/      # 001_init … 020_user_prefs, VERSION
+├── migrations/postgres/    # 001_init … 028_invite_unique, VERSION
+├── migrations/sqlite/      # 001_init … 024_invite_unique, VERSION
 ├── migrator.go             # goose runner, template rendering, embed FS
 ├── migrator_templatefs.go  # per-boot template-rendered file system
 ├── rls_guard.go            # boot-time BYPASSRLS assertion
@@ -30,8 +30,8 @@ enforcement — every table in this list carries `org_id` and gets
 
 ## Tables
 
-`users` and `sessions` are global (no `org_id`); every other table is
-tenant-scoped and appears in `TenantTableSuffixes`.
+`users`, `sessions`, `plan_limits` and `limit_overrides` are global (no `org_id`); every other
+table is tenant-scoped and appears in `TenantTableSuffixes`.
 
 ```mermaid
 erDiagram
@@ -56,9 +56,16 @@ erDiagram
     projects ||--o{ api_key_projects : "granted"
     projects ||--o{ webhook_endpoints : "sends to"
     webhook_endpoints ||--o{ webhook_deliveries : "attempts"
+    plan_limits }o..o{ orgs : "plan"
+    limit_overrides }o..o| users : "subject"
+    limit_overrides }o..o| orgs : "subject"
+    limit_overrides }o..o| projects : "subject"
+    orgs ||..o{ audit_events : "history, no FK"
 
     users {
         uuid id PK
+        timestamptz suspended_at "null unless suspended"
+        timestamptz last_sign_in_at
         text theme "empty means default"
         text color_mode "empty means system"
         text tips_seen "JSON array of tip ids"
@@ -73,6 +80,7 @@ erDiagram
     }
     invites {
         uuid org_id FK
+        text email "one pending per org and lower(email)"
         text role "owner|admin|member|custom"
         uuid role_id FK "set exactly when role is custom"
         bool all_projects "always true for an owner"
@@ -114,6 +122,18 @@ erDiagram
         uuid key_id FK
         uuid project_id FK
     }
+    audit_events {
+        uuid id PK
+        uuid org_id "no FK, outlives the org"
+        uuid project_id "null for org-level events"
+        text actor_kind "user|staff|api_key|system"
+        uuid actor_id
+        text action
+        text target_kind
+        text target_id
+        jsonb detail "allowlisted keys only"
+        timestamptz occurred_at
+    }
 ```
 
 Also tenant-scoped: `blog_categories`, `blog_tags`, `outbox_entries`, `bootstrap`.
@@ -138,16 +158,20 @@ Each one lifts RLS for a lookup that runs before any tenant scope exists, or for
 All are owned by the migration role, with `EXECUTE` revoked from `PUBLIC`,
 pinned by `TestMigrateUp_DefinerFunctionsAreOwnedByTheMigrationRole`.
 
-| Function                                | Resolves                                               |
-| --------------------------------------- | ------------------------------------------------------ |
-| `resolve_api_key_by_secret_hash(bytea)` | a key and its project grant, by hash                   |
-| `resolve_org_by_slug(text)`             | an org from a path slug                                |
-| `resolve_invite_by_token_hash(text)`    | an invite and its project grant, from its link         |
-| `list_pending_invites_for_email(text)`  | invites waiting for a signing-up user                  |
-| `list_orgs_for_user(uuid)`              | a user's orgs, to resolve their tenant                 |
-| `list_org_ids()`                        | every org id, for cross-tenant jobs                    |
-| `resolve_system_org()`                  | the singleton org on a selfhosted login                |
-| `revoke_keys_of_deleted_user()`         | trigger: revokes a deleted user's org and project keys |
+| Function                                | Resolves                                                         |
+| --------------------------------------- | ---------------------------------------------------------------- |
+| `resolve_api_key_by_secret_hash(bytea)` | a key and its project grant, by hash                             |
+| `resolve_org_by_slug(text)`             | an org from a path slug                                          |
+| `resolve_invite_by_token_hash(text)`    | an invite and its project grant, from its link                   |
+| `list_pending_invites_for_email(text)`  | invites waiting for a signing-up user                            |
+| `list_orgs_for_user(uuid)`              | a user's orgs, to resolve their tenant                           |
+| `list_org_ids()`                        | every org id, for cross-tenant jobs                              |
+| `resolve_system_org()`                  | the singleton org on a selfhosted login                          |
+| `revoke_keys_of_deleted_user()`         | trigger: revokes a deleted user's org and project keys           |
+| `count_orgs_created_by(uuid)`           | the non-system orgs a user created, for `user.orgs_created`      |
+| `is_staff(uuid)`                        | whether a user is a built-in owner or admin of the system org    |
+| `admin_list_orgs()`                     | every org with its counts, for staff; never a title, tab or cell |
+| `admin_list_users()`                    | every user with sign-in and suspension state, for staff          |
 
 ## Adding a migration
 
@@ -174,7 +198,7 @@ pinned by `TestMigrateUp_DefinerFunctionsAreOwnedByTheMigrationRole`.
 
 Postgres `001`–`005` and `012`–`018`, and SQLite `001`–`003` and `010`–`015`, are the template's,
 content byte-identical to it. They are **never edited, renamed, renumbered or deleted**.
-opensheet's own are Postgres `006`–`011` and `019`–`023`, and SQLite `004`–`009` and `016`–`020`. A new template migration lands
+opensheet's own are Postgres `006`–`011` and `019`–`028`, and SQLite `004`–`009` and `016`–`024`. A new template migration lands
 at opensheet's next free number; a new opensheet migration takes the next free number too.
 
 The template's later edits to Postgres `001_init` and `005_definer_functions` and SQLite
@@ -289,6 +313,25 @@ erDiagram
   `tips_seen` and `last_project_id`. All are additive with defaults, so existing users keep
   today's look. `last_project_id` is a hint the shell checks for reach before use; deleting the
   project sets it `NULL`, found through a partial index. The down drops the four columns.
+- `024_limits` (SQLite `021`) adds `orgs.plan` (default `first`) and the global `plan_limits`
+  (per plan and key) and `limit_overrides` (per user, org or project subject and key) tables; a
+  `NULL` value is unlimited and a missing row falls back to the catalogue default for the mode.
+  Neither table has a foreign key: an override outlives nothing it names. Postgres adds the
+  definer `count_orgs_created_by(uuid)`. No seed and no backfill: rows already above a limit stay.
+- `025_audit` (SQLite `022`) adds `audit_events`, the append-only org log behind the Activity
+  page. A trigger refuses every `UPDATE` and `DELETE` on both engines; on Postgres the table has
+  only `SELECT` and `INSERT` policies, so those match no row even before the trigger. `org_id`
+  has no foreign key, so the log outlives the org. Postgres adds the definer `is_staff(uuid)`:
+  only the built-in `owner` or `admin` role in the system org counts, never a custom role.
+- `026_support` (SQLite `023`) adds `users.suspended_at` and `users.last_sign_in_at`. Postgres adds
+  the definers `admin_list_orgs()` and `admin_list_users()` for the staff console: identity and
+  counts only. The down drops both columns and both functions.
+- `027_audit_truncate` (Postgres only) adds a statement trigger that refuses `TRUNCATE` on
+  `audit_events`; row triggers never fire on it. SQLite has no `TRUNCATE`.
+- `028_invite_unique` (SQLite `024`) deletes every pending invite but the newest per `(org_id,
+lower(email))`, then adds the unique partial index `invites_pending_org_email_key` on that pair
+  where `accepted_at IS NULL`, so an address holds one pending invite per org. Accepted invites
+  are untouched. The down drops the index; deleted duplicates are not restored.
 - `sheets.generation` guards the projection: a refresh captures it before fetching and discards
   its write if it moved, and a `PATCH` holds it as a per-sheet write lock.
 

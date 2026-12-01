@@ -74,6 +74,7 @@ type mcpOpts struct {
 	dataPlane bool
 	apiOff    bool
 	audience  string
+	db        func(*config.Config)
 }
 
 type mcpFixture struct {
@@ -103,6 +104,9 @@ func newMCPFixture(t *testing.T, opts mcpOpts) *mcpFixture {
 	cfg.Tokens = tokens.Config{Issuer: issuer.url, Audience: audience, Introspection: introspection}
 	cfg.MCP = config.MCPConfig{Enabled: opts.enabled, AppsUI: opts.appsUI, Audience: mcpAudience, Introspection: introspection}
 	cfg.DataPlane.Enabled = opts.dataPlane
+	if opts.db != nil {
+		opts.db(cfg)
+	}
 
 	seed, err := boot.BootServer(context.Background(), cfg, boot.WithOIDCHTTPClient(issuer.idp.Client()))
 	require.NoError(t, err)

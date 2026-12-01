@@ -299,3 +299,29 @@ func (s projectStoreForGrants) ProjectIDs(ctx context.Context, orgID uuid.UUID) 
 	}
 	return out, nil
 }
+
+func systemOrgID(store org.Store) func(context.Context) (uuid.UUID, error) {
+	return func(ctx context.Context) (uuid.UUID, error) {
+		o, err := store.SystemOrg(ctx)
+		if org.IsNotFoundError(err) {
+			return uuid.Nil, nil
+		}
+		if err != nil {
+			return uuid.Nil, err
+		}
+		return o.ID, nil
+	}
+}
+
+type staffDirectory struct {
+	org.StaffDirectory
+	store org.Store
+}
+
+func (d staffDirectory) SystemOrgID(ctx context.Context) (uuid.UUID, error) {
+	o, err := d.store.SystemOrg(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return o.ID, nil
+}

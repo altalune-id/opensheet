@@ -16,7 +16,10 @@ import (
 
 	"altalune.id/opensheet/gworkspace/gsheet"
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/limits"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/authz"
+	"altalune.id/opensheet/internal/platform/ratelimit"
 	"altalune.id/opensheet/internal/platform/sealer"
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/platform/tenant"
@@ -32,6 +35,9 @@ type Service struct {
 	unexpected apperror.UnexpectedFunc
 	sealer     sealer.Sealer
 	oauth      *oauth2.Config
+	limit      limiter
+	audit      audit.Recording
+	google     *ratelimit.Throttle
 }
 
 // ServiceOption tunes Service construction.
@@ -55,6 +61,7 @@ func NewService(
 		log:        log.With("module", "credential"),
 		unexpected: unexpected,
 		sealer:     sl,
+		limit:      limiter{store: store},
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -98,9 +105,9 @@ func (s *Service) UploadServiceAccount(ctx context.Context, name string, raw []b
 		span.RecordError(err)
 		return nil, err
 	}
-	if saveErr := s.store.Save(ctx, c); saveErr != nil {
+	if saveErr := s.limit.saveNew(ctx, c, s.audit, "credential.uploaded"); saveErr != nil {
 		span.RecordError(saveErr)
-		if IsAlreadyExistsError(saveErr) {
+		if IsAlreadyExistsError(saveErr) || limits.IsReachedError(saveErr) {
 			return nil, saveErr
 		}
 		return nil, s.unexpected(ctx, "credential.UploadServiceAccount: save", saveErr,
@@ -118,7 +125,11 @@ func (s *Service) ByID(ctx context.Context, id uuid.UUID) (*Credential, error) {
 		trace.WithAttributes(attribute.String("credential.id", id.String())))
 	defer span.End()
 
-	return s.scoped(ctx, span, id, "credential.ByID")
+	c, err := s.scoped(ctx, span, id, "credential.ByID")
+	if err != nil {
+		return nil, err
+	}
+	return redacted(ctx, c)[0], nil
 }
 
 // List returns the credentials in the caller's tenant scope.
@@ -145,7 +156,7 @@ func (s *Service) List(ctx context.Context) ([]*Credential, error) {
 		return nil, s.unexpected(ctx, "credential.List: list", err,
 			"org_id", tc.OrgID, "project_id", tc.ProjectID)
 	}
-	return out, nil
+	return redacted(ctx, out...), nil
 }
 
 // Delete removes the identified credential; a spreadsheet still referencing it fails with *InUseError.
@@ -165,28 +176,68 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if actor := actorOf(session.PrincipalFrom(ctx)); actor == uuid.Nil || actor != c.AuthorizedByUserID {
-		if err := authz.Can(ctx, authz.CredentialsManage); err != nil {
-			span.RecordError(err)
-			return err
-		}
-	}
-	if err := s.store.Delete(ctx, id); err != nil {
+	if err := connectorOrManager(ctx, c); err != nil {
 		span.RecordError(err)
-		if IsInUseError(err) || IsNotFoundError(err) {
-			return err
-		}
-		return s.unexpected(ctx, "credential.Delete: delete", err, "credential_id", id)
+		return err
 	}
-	return nil
+	return s.audit.Do(ctx, func(ctx context.Context) (audit.Event, error) {
+		if err := s.store.Delete(ctx, id); err != nil {
+			span.RecordError(err)
+			if IsInUseError(err) || IsNotFoundError(err) {
+				return audit.Event{}, err
+			}
+			return audit.Event{}, s.unexpected(ctx, "credential.Delete: delete", err, "credential_id", id)
+		}
+		return credentialEvent("credential.deleted", c), nil
+	})
 }
 
-// SECURITY: a key acts for its creator, never for its nil UserID, so a key cannot pass as the connector of a credential.
-func actorOf(p session.Principal) uuid.UUID {
-	if p.Source == session.SourceAPIKey {
-		return p.KeyOwnerID
+// CheckBind loads the identified credential in the caller's project and refuses it unless the caller may bind it: a Google account only by its connector, a service account by its connector or a holder of credentials:manage. It reports whether the credential is another person's.
+func (s *Service) CheckBind(ctx context.Context, id uuid.UUID) (bool, error) {
+	ctx, span := tracer.Start(ctx, "credential.CheckBind",
+		trace.WithAttributes(attribute.String("credential.id", id.String())))
+	defer span.End()
+
+	c, err := s.scoped(ctx, span, id, "credential.CheckBind")
+	if err != nil {
+		return false, err
 	}
-	return p.UserID
+	if err := UsableBy(ctx, c); err != nil {
+		span.RecordError(err)
+		return false, err
+	}
+	return !c.ConnectedBy(actorOf(ctx)), nil
+}
+
+// UsableBy refuses c to the caller unless the caller may use it. SECURITY: a Google drive.file grant belongs to one OAuth client shared by every org, so only its connector may use a Google account, owners included.
+func UsableBy(ctx context.Context, c *Credential) error {
+	if c.Kind != KindGoogleOAuth {
+		return connectorOrManager(ctx, c)
+	}
+	if c.ConnectedBy(actorOf(ctx)) {
+		return nil
+	}
+	return &NotConnectorError{ID: c.ID.String()}
+}
+
+// SECURITY: only the person who connected a credential, or a holder of credentials:manage, may delete it or bind a service account.
+func connectorOrManager(ctx context.Context, c *Credential) error {
+	if c.ConnectedBy(actorOf(ctx)) {
+		return nil
+	}
+	return authz.Can(ctx, authz.CredentialsManage)
+}
+
+// SECURITY: a key acts for its creator only when its scopes admit credentials:write, and never for its nil UserID.
+func actorOf(ctx context.Context) uuid.UUID {
+	p := session.PrincipalFrom(ctx)
+	if p.Source != session.SourceAPIKey {
+		return p.UserID
+	}
+	if authz.Can(ctx, authz.CredentialsWrite) != nil {
+		return uuid.Nil
+	}
+	return p.KeyOwnerID
 }
 
 // MarkReauthNeeded records that Google rejected the credential and a human must reconnect it.
@@ -213,6 +264,9 @@ func (s *Service) TokenSourceFor(ctx context.Context, id uuid.UUID, scope string
 		trace.WithAttributes(attribute.String("credential.id", id.String())))
 	defer span.End()
 
+	if authz.SupportVisit(ctx) {
+		return nil, &authz.SupportHiddenError{}
+	}
 	c, err := s.scoped(ctx, span, id, "credential.TokenSourceFor")
 	if err != nil {
 		return nil, err
@@ -226,13 +280,23 @@ func (s *Service) TokenSourceFor(ctx context.Context, id uuid.UUID, scope string
 	if len(c.Sealed) == 0 {
 		return nil, &NotSealedError{Situation: "token source"}
 	}
-
 	plain, err := s.sealer.Open(c.Sealed, SealAAD(c.OrgID, c.ProjectID, c.ID))
 	if err != nil {
 		span.RecordError(err)
 		return nil, err
 	}
-	if c.Kind == KindGoogleOAuth {
+	ts, err := s.tokenSource(ctx, c.Kind, plain, scope)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.spendGoogle(ctx, c); err != nil {
+		return nil, err
+	}
+	return ts, nil
+}
+
+func (s *Service) tokenSource(ctx context.Context, kind Kind, plain []byte, scope string) (oauth2.TokenSource, error) {
+	if kind == KindGoogleOAuth {
 		return s.refreshTokenSource(ctx, plain)
 	}
 	return serviceAccountTokenSource(ctx, plain, scope)

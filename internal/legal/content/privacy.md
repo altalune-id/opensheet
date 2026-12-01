@@ -1,10 +1,11 @@
 ---
 title: Privacy Policy
-updated: 2026-11-29
+updated: 2026-12-01
 summary:
-  - OpenSheet keeps your account details, your settings and short-lived copies of the sheets you publish.
+  - OpenSheet keeps your account details, your settings and a cached copy of the tabs you publish.
   - OpenSheet can open only the Google spreadsheets you pick or that it created, never your whole Drive.
   - Your Google tokens are encrypted. API keys are stored only as hashes.
+  - Support staff can open a short, read-only visit to your organization; it is logged, your owners are emailed, and staff never see your sheet content or Google account details.
   - OpenSheet never sells your data and uses no analytics or tracking cookies.
   - You can ask to see, correct or delete your data under Indonesian law.
 ---
@@ -23,7 +24,9 @@ OpenSheet is run by an individual under the altalune.id name ("the operator", "w
 
 **Your Google connection.** When you connect a Google account, OpenSheet asks Google only for the `drive.file` and `email` permissions. We store the refresh token Google returns, or a service-account key that you upload. We do not store access tokens: OpenSheet asks Google for a new one each time it needs one.
 
-**Your sheet content.** OpenSheet reads the tabs you publish and keeps a copy of the rows for a short time so the API can answer fast. Section 7 explains how long.
+**Your sheet content.** OpenSheet reads the tabs you publish and keeps a copy of the rows so the API can answer fast. Section 7 explains how long.
+
+**Activity log.** A record of security changes in your organization, such as members, roles, invites, API keys, Google connections, write access and staff visits.
 
 **API keys and personal tokens.** We store a hash of each key, never the key itself, plus a short prefix and its last characters so you can tell keys apart. We also keep each key's scopes, expiry, last-used time and whether it was revoked.
 
@@ -54,7 +57,8 @@ We never sell your data. We share it only with the services we need to run OpenS
 - **Google**, for Drive, Sheets and the Picker. The Picker loads from apis.google.com.
 - **The Altalune identity service**, which signs you in.
 - **Resend**, which delivers our emails.
-- **Railway**, our hosting provider, which runs the servers and the database.
+- **Railway**, our hosting provider, which runs the servers and the job queue.
+- **Neon**, which runs the database.
 
 We may also share data when the law requires it.
 
@@ -62,17 +66,25 @@ We may also share data when the law requires it.
 
 Google refresh tokens and service-account keys are encrypted at rest with AES-256-GCM. API keys and passwords are stored only as hashes.
 
-The cached copy of your sheet rows is not encrypted at rest. It is kept only for a short time, as Section 7 explains.
+The cached copy of your sheet rows is not encrypted at rest. Section 7 explains how long it is kept.
 
-The operator can access the database to run and secure OpenSheet and to answer your requests. Our hosting provider stores the data on our behalf. No one else is given access.
+Our staff can open your organization only to answer a support request, to investigate abuse or a security problem, or when the law requires it. Each visit needs a written reason and ends after 60 minutes unless staff renew it. The owners of the organization are emailed when it starts, and every visit is listed in the organization's Activity page. A visit is read-only. During a visit staff see your members, projects, keys and settings, never sheet rows, spreadsheet or file names, tab names, Google account emails or Google tokens. Our hosting providers store the data for us. No one else is given access.
+
+**Activity log.** OpenSheet records who made each security change in your organization and when. Members who manage the organization's members across all its projects, usually owners and admins, can read it in the Activity page.
+
+**Suspension.** Staff can suspend an account that breaks the Terms of Service. While it is suspended, it cannot sign in, and its tokens and the API keys it created stop working. Limit changes and suspensions are kept in a separate platform log.
 
 ## 7. How long we keep it
 
-**Sheet cache.** Rows are cached for 30 seconds by default. You can set a sheet to cache for up to 24 hours. The copy is replaced each time OpenSheet refreshes it and is removed when you delete the sheet. If Google is unreachable, OpenSheet may serve the last cached copy until it can refresh.
+**Sheet cache.** OpenSheet keeps a copy of the rows of each tab you publish in its database so the API can answer fast. The copy refreshes after 30 seconds by default, or after up to 24 hours if you set it. If Google is unreachable, OpenSheet serves the last copy for up to 24 hours after it expires. An expired copy is deleted about 24 hours after it expires, and at once when you delete the sheet. Rows you write through the API are also kept for 24 hours so a repeated request is not applied twice.
 
 **Things you delete.** You can delete spreadsheets, sheets and Google connections, revoke API keys and invites, and remove members if you are an admin. Deleting something in OpenSheet never changes your Google file.
 
 **Account, organization and project.** We keep these while you use OpenSheet. There is no delete button for them yet. Ask the operator and we will delete them.
+
+**Activity log.** Kept for at least 1 year, also after an organization is deleted, so its history stays complete. It holds ids, roles, settings and the emails of who acted and who was invited, never sheet content, file names or Google account emails.
+
+**Breaches.** If a breach exposes your personal data, we tell you, and the authority where the law requires it, within 3 x 24 hours of finding it.
 
 **Request logs.** Kept by our hosting provider for a limited time, then deleted.
 
@@ -88,7 +100,7 @@ Under Indonesia's Personal Data Protection Law, you can:
 - withdraw OpenSheet's access to your Google account, in your Google account settings or by deleting the connection in OpenSheet;
 - complain to us, or to the authority that oversees personal data protection in Indonesia.
 
-To use these rights, contact the operator. We may ask you to prove who you are before we act.
+To use these rights, email %CONTACT% from the address on your account. We may ask you to prove who you are. We answer within 3 x 24 hours, as Indonesian law requires.
 
 ## 9. Cookies
 

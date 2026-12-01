@@ -22,6 +22,8 @@ import (
 	"altalune.id/opensheet/gworkspace/gsheet"
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/gwerr"
+	"altalune.id/opensheet/internal/platform/authz"
+	"altalune.id/opensheet/internal/platform/ratelimit"
 )
 
 const etagHexLen = 32
@@ -119,6 +121,11 @@ func (w *ReadWorkflow) Rows(ctx context.Context, sh *Sheet) (Rows, error) {
 		))
 	defer span.End()
 
+	if authz.SupportVisit(ctx) {
+		err := &authz.SupportHiddenError{}
+		span.RecordError(err)
+		return Rows{}, err
+	}
 	// SECURITY: the capability is re-checked on every read, so turning it off stops sheets that were published while it was on.
 	if sh.Visibility == VisibilityPublic && !w.caps.PublicSheetsEnabled() {
 		err := &PublicDisabledError{Slug: sh.Slug}
@@ -133,6 +140,10 @@ func (w *ReadWorkflow) Rows(ctx context.Context, sh *Sheet) (Rows, error) {
 	}
 
 	tab := strings.TrimSpace(sh.Tab)
+	first := tab == ""
+	if first {
+		tab = w.projectedTab(ctx, sh)
+	}
 	var client *gsheet.Client
 	if tab == "" {
 		client, err = w.client(ctx, sh, src)
@@ -140,35 +151,22 @@ func (w *ReadWorkflow) Rows(ctx context.Context, sh *Sheet) (Rows, error) {
 			span.RecordError(err)
 			return Rows{}, err
 		}
-		tab, err = client.FirstTab(ctx, src.GoogleFileID)
-		if err != nil {
+		if tab, err = w.firstTab(ctx, client, sh, src); err != nil {
 			span.RecordError(err)
-			return Rows{}, w.passthrough(ctx, "sheet.Rows: first tab", gwerr.AppError(err), sh)
+			return Rows{}, err
 		}
+		first = false
 	}
 	span.SetAttributes(attribute.String("sheet.tab", tab))
 
 	key := SnapshotKey{SheetID: sh.ID, Tab: tab}
-	snap, found, err := w.snaps.Get(ctx, key)
-	if err != nil {
-		span.RecordError(err)
-		_ = w.unexpected(ctx, "sheet.Rows: snapshot get", err, "sheet_id", sh.ID, "tab", tab)
-		found = false
-	}
+	snap, found := w.snapshot(ctx, sh, key)
 	if found && snap.ExpiresAt.After(time.Now().UTC()) {
 		span.SetAttributes(attribute.Bool("sheet.cached", true))
 		return w.fromSnapshot(ctx, sh, snap, false)
 	}
 
-	if client == nil {
-		client, err = w.client(ctx, sh, src)
-		if err != nil {
-			span.RecordError(err)
-			return Rows{}, err
-		}
-	}
-
-	fresh, err := w.fetch(ctx, client, sh, src, key, found)
+	fresh, err := w.fetch(ctx, client, sh, src, key, first, found)
 	if err == nil {
 		return fresh, nil
 	}
@@ -183,13 +181,40 @@ func (w *ReadWorkflow) Rows(ctx context.Context, sh *Sheet) (Rows, error) {
 		}
 		return Rows{}, err
 	}
-	if found && isGoogleFailure(err) {
+	if found && (isGoogleFailure(err) || ratelimit.IsLimitedError(err)) {
 		if stale, ok := w.stale(ctx, sh, tab, snap, "sheet: serving a stale snapshot", err); ok {
 			span.SetAttributes(attribute.Bool("sheet.stale", true))
 			return stale, nil
 		}
 	}
 	return Rows{}, err
+}
+
+// NOTE: an empty sheets.tab names the first tab; the projection's tab stands in only to find a fresh snapshot, and a miss asks Google again so a reordered spreadsheet is followed.
+func (w *ReadWorkflow) projectedTab(ctx context.Context, sh *Sheet) string {
+	key, err := projectedKey(ctx, w.rows, sh)
+	if err != nil {
+		_ = w.unexpected(ctx, "sheet.Rows: projected tab", err, "sheet_id", sh.ID)
+		return ""
+	}
+	return key.Tab
+}
+
+func (w *ReadWorkflow) snapshot(ctx context.Context, sh *Sheet, key SnapshotKey) (Snapshot, bool) {
+	snap, found, err := w.snaps.Get(ctx, key)
+	if err != nil {
+		_ = w.unexpected(ctx, "sheet.Rows: snapshot get", err, "sheet_id", sh.ID, "tab", key.Tab)
+		return Snapshot{}, false
+	}
+	return snap, found
+}
+
+func (w *ReadWorkflow) firstTab(ctx context.Context, client *gsheet.Client, sh *Sheet, src Source) (string, error) {
+	tab, err := client.FirstTab(ctx, src.GoogleFileID)
+	if err != nil {
+		return "", w.passthrough(ctx, "sheet.Rows: first tab", gwerr.AppError(err), sh)
+	}
+	return tab, nil
 }
 
 func (w *ReadWorkflow) stale(
@@ -227,10 +252,10 @@ func (w *ReadWorkflow) markReauth(ctx context.Context, sh *Sheet, src Source, ca
 
 // NOTE: singleflight.Do runs the loader on the calling goroutine, so no goroutine is started here and there is nothing to shut down.
 func (w *ReadWorkflow) fetch(
-	ctx context.Context, client *gsheet.Client, sh *Sheet, src Source, key SnapshotKey, staleAvailable bool,
+	ctx context.Context, client *gsheet.Client, sh *Sheet, src Source, key SnapshotKey, first, staleAvailable bool,
 ) (Rows, error) {
 	v, err, shared := w.flight.Do(key.SheetID.String()+"\x00"+key.Tab, func() (any, error) {
-		return w.load(ctx, client, sh, src, key, staleAvailable)
+		return w.load(ctx, client, sh, src, key, first, staleAvailable)
 	})
 	if err != nil {
 		return Rows{}, err
@@ -243,9 +268,26 @@ func (w *ReadWorkflow) fetch(
 	return out, nil
 }
 
+// SECURITY: the token source, and so the Google budget, is taken inside the shared load, so concurrent misses spend it once.
 func (w *ReadWorkflow) load(
-	ctx context.Context, client *gsheet.Client, sh *Sheet, src Source, key SnapshotKey, staleAvailable bool,
+	ctx context.Context, client *gsheet.Client, sh *Sheet, src Source, key SnapshotKey, first, staleAvailable bool,
 ) (Rows, error) {
+	if client == nil {
+		var err error
+		if client, err = w.client(ctx, sh, src); err != nil {
+			return Rows{}, err
+		}
+	}
+	if first {
+		tab, err := w.firstTab(ctx, client, sh, src)
+		if err != nil {
+			return Rows{}, err
+		}
+		if tab != key.Tab {
+			key.Tab = tab
+			_, staleAvailable = w.snapshot(ctx, sh, key)
+		}
+	}
 	got, err := w.reproject(ctx, client, sh, src, key, staleAvailable)
 	if err != nil {
 		return Rows{}, err

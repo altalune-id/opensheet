@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"altalune.id/opensheet/internal/invite"
 	"altalune.id/opensheet/internal/org"
 	"altalune.id/opensheet/internal/platform/authz"
+	"altalune.id/opensheet/internal/platform/ratelimit"
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/platform/tenant"
 	rolepkg "altalune.id/opensheet/internal/role"
@@ -47,6 +49,7 @@ type inviteForm struct {
 	grant       org.ProjectGrant
 	err         error
 	msgKey      string
+	msg         string
 }
 
 func (h *InviteHandler) renderInvites(w http.ResponseWriter, sc OrgScope, status int, f inviteForm) {
@@ -55,6 +58,13 @@ func (h *InviteHandler) renderInvites(w http.ResponseWriter, sc OrgScope, status
 	if f.msgKey != "" {
 		view.Error = i18n.TranslatorFrom(r.Context()).T(f.msgKey)
 		view.ErrorCode = ErrorRef(f.err)
+	}
+	if f.msg != "" {
+		view.Error, view.ErrorCode = f.msg, ErrorRef(f.err)
+	}
+	if view.CanManage && h.Caps.InvitesEnabled {
+		view.Seats = h.seats(r)
+		view.SendBlocked, _ = h.limitBlocked(r, h.Invites.SendAllowed(r.Context()), "web invite: send allowed")
 	}
 	if view.CanManage {
 		items, err := h.Invites.ListPending(r.Context())
@@ -75,6 +85,18 @@ func (h *InviteHandler) renderInvites(w http.ResponseWriter, sc OrgScope, status
 		view.Grant = grantView(f.grant.All, f.grant.ProjectIDs, options)
 	}
 	RenderStatus(w, r, status, templates.InvitesLayout(h.LayoutForOrg(r, "Invites", o.Slug, "invites"), view))
+}
+
+func (h *InviteHandler) seats(r *http.Request) *templates.SeatsView {
+	s, err := h.Invites.Seats(r.Context())
+	if err != nil {
+		h.LogErr("web invite: seats", err)
+		return nil
+	}
+	if s.Unlimited() {
+		return nil
+	}
+	return &templates.SeatsView{Used: s.Used, Max: s.Max, Pending: s.Pending}
 }
 
 // PostSend handles POST /orgs/{slug}/invites.
@@ -116,6 +138,17 @@ func (h *InviteHandler) PostSend(w http.ResponseWriter, r *http.Request) {
 		case org.IsProjectGrantConflictError(err):
 			form.msgKey = "members.access_owner"
 			h.renderInvites(w, sc, http.StatusUnprocessableEntity, form)
+			return
+		}
+		if msg, ok := h.limitMessage(r.Context(), err); ok {
+			form.msg = msg
+			h.renderInvites(w, sc, http.StatusUnprocessableEntity, form)
+			return
+		}
+		if le, ok := ratelimit.AsLimitedError(err); ok {
+			form.msgKey = "invites.error.daily_cap"
+			w.Header().Set("Retry-After", strconv.Itoa(le.RetryAfterSeconds()))
+			h.renderInvites(w, sc, http.StatusTooManyRequests, form)
 			return
 		}
 		if authz.IsDeniedError(err) {
@@ -189,6 +222,10 @@ func (h *InviteHandler) GetAccept(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, web.Path(h.Cfg.HTTP.BasePath, "/login"), http.StatusSeeOther)
 		return
 	}
+	if InSupportVisit(p) {
+		h.refuseSupportWrite(w, r)
+		return
+	}
 	res, err := h.Invites.Accept(r.Context(), invite.AcceptRequest{
 		Token: token,
 		Email: p.Email,
@@ -224,7 +261,7 @@ func (h *InviteHandler) GetAccept(w http.ResponseWriter, r *http.Request) {
 		h.LogErr("web invite: refresh session", err)
 	}
 	dest := "/orgs/" + o.Slug
-	if h.Cfg.Compliance.RequireAcceptance && p.TermsAcceptedAt.IsZero() {
+	if needsTerms(p, h.TermsUpdatedAt, h.Cfg.Compliance.RequireAcceptance) {
 		http.Redirect(w, r, web.Path(h.Cfg.HTTP.BasePath, "/welcome")+"?return_to="+url.QueryEscape(dest), http.StatusSeeOther)
 		return
 	}
@@ -248,6 +285,7 @@ func (h *InviteHandler) firstProject(ctx context.Context, p session.Principal, o
 }
 
 //i18n:use invites.error_escalation
+//i18n:use invites.error.daily_cap
 
 func parseInviteRole(v string) (invite.Role, uuid.UUID) {
 	if id, err := uuid.Parse(v); err == nil {

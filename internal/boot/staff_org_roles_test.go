@@ -25,7 +25,7 @@ func (f *joinFixture) roleService() (*role.Service, role.Store) {
 
 func (f *joinFixture) asOwner(t *testing.T, store role.Store) context.Context {
 	t.Helper()
-	ctx, err := newAuthzResolver(f.orgs, store).Bind(t.Context(),
+	ctx, err := newAuthzResolver(f.orgs, store, nil).Bind(t.Context(),
 		session.Principal{UserID: f.ownerID, Source: session.SourceOIDC},
 		tenant.Context{OrgID: f.orgID, UserID: f.ownerID})
 	require.NoError(t, err)
@@ -49,7 +49,7 @@ func TestRoles_SelfhostedSystemOrgCreatesAndAssignsCustomRole(t *testing.T) {
 	require.True(t, allowed)
 	r, err := svc.Create(ctx, "Clerk", "", []authz.Permission{authz.SheetsRead})
 	require.NoError(t, err)
-	orgs := org.NewService(f.orgs, capabilities.Capabilities{}, f.log, f.unex, f.uow, org.WithPermissions(newAuthzResolver(f.orgs, store)))
+	orgs := org.NewService(f.orgs, capabilities.Capabilities{}, f.log, f.unex, f.uow, org.WithPermissions(newAuthzResolver(f.orgs, store, nil)))
 	require.NoError(t, orgs.SetRole(ctx, f.orgID, memberID, org.RoleCustom, r.ID))
 	m, ok := f.member(t, "mia@example.com")
 	require.True(t, ok)

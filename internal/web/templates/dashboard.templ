@@ -38,7 +38,11 @@ templ DashboardPage(d web.LayoutData, v DashboardView) {
 				<div class="card-body items-center gap-2 p-8 text-center">
 					@icons.Icon("folder", "size-8 text-base-content/70")
 					<p class="text-sm text-base-content/70">{ d.Tr("projects.empty") }</p>
-					if canCreateProject(d) {
+					if canCreateProject(d) && d.ProjectCreateBlocked != "" {
+						<div class="mt-2">
+							@limitNote("project-create-blocked", d.ProjectCreateBlocked)
+						</div>
+					} else if canCreateProject(d) {
 						<div class="card-actions mt-2 justify-center">
 							@AppButton(ButtonProps{Label: d.Tr("dashboard.empty_create"), Href: d.OrgPath("/projects/new")})
 						</div>
@@ -48,6 +52,11 @@ templ DashboardPage(d web.LayoutData, v DashboardView) {
 				</div>
 			</div>
 		} else {
+			if canCreateProject(d) && d.ProjectCreateBlocked != "" {
+				<div class="mb-4">
+					@limitNote("project-create-blocked", d.ProjectCreateBlocked)
+				</div>
+			}
 			<ul class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 				for _, p := range v.Projects {
 					<li>
@@ -105,7 +114,9 @@ func dashboardTitle(d web.LayoutData, v DashboardView) string {
 }
 
 templ dashboardActions(d web.LayoutData) {
-	if canCreateProject(d) {
+	if canCreateProject(d) && d.ProjectCreateBlocked != "" {
+		@limitBlockedButton(d.Tr("dashboard.new_project"), "plus", "project-create-blocked")
+	} else if canCreateProject(d) {
 		@AppButton(ButtonProps{Label: d.Tr("dashboard.new_project"), Icon: "plus", Href: d.OrgPath("/projects/new")})
 	}
 }

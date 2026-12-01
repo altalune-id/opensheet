@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/limits"
 	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/platform/tenant"
 	slugs "altalune.id/opensheet/slug"
@@ -25,11 +26,17 @@ type Service struct {
 	store      Store
 	log        *slog.Logger
 	unexpected apperror.UnexpectedFunc
+	uow        tenant.UnitOfWork
+	limits     limits.Checker
 }
 
 // NewService binds the service to its dependencies.
-func NewService(store Store, log *slog.Logger, unexpected apperror.UnexpectedFunc) *Service {
-	return &Service{store: store, log: log.With("module", "project"), unexpected: unexpected}
+func NewService(store Store, log *slog.Logger, unexpected apperror.UnexpectedFunc, uow tenant.UnitOfWork, opts ...Option) *Service {
+	s := &Service{store: store, log: log.With("module", "project"), unexpected: unexpected, uow: uow}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Create constructs a Project inside orgID and persists it; an empty slug is generated.
@@ -50,11 +57,27 @@ func (s *Service) Create(ctx context.Context, orgID uuid.UUID, slug, name string
 	}
 
 	if chosen := strings.TrimSpace(slug); chosen != "" {
-		return s.createWithSlug(ctx, span, orgID, chosen, name, false)
+		return s.createInUnitOfWork(ctx, span, orgID, chosen, name)
 	}
 	return slugs.Retry(slugs.MaxAttempts, IsAlreadyExistsError, func(candidate string) (*Project, error) {
-		return s.createWithSlug(ctx, span, orgID, candidate, name, false)
+		return s.createInUnitOfWork(ctx, span, orgID, candidate, name)
 	})
+}
+
+func (s *Service) createInUnitOfWork(ctx context.Context, span trace.Span, orgID uuid.UUID, chosen, name string) (*Project, error) {
+	var p *Project
+	err := s.uow(ctx, func(ctx context.Context) error {
+		if err := s.checkCreateLimit(ctx, orgID); err != nil {
+			return err
+		}
+		var err error
+		p, err = s.createWithSlug(ctx, span, orgID, chosen, name, false)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
 }
 
 func (s *Service) createWithSlug(ctx context.Context, span trace.Span, orgID uuid.UUID, chosen, name string, system bool) (*Project, error) {

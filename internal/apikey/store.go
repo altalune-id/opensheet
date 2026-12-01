@@ -14,6 +14,8 @@ type Store interface {
 	BySecretHash(ctx context.Context, hash [32]byte) (*APIKey, error)
 	List(ctx context.Context, projectID uuid.UUID) ([]*APIKey, error)
 	ListOrg(ctx context.Context) ([]*APIKey, error)
+	// ListOrgWide returns the org keys and every member's personal keys in the caller's org.
+	ListOrgWide(ctx context.Context) ([]*APIKey, error)
 	ListPersonal(ctx context.Context, ownerID uuid.UUID) ([]*APIKey, error)
 	RevokePersonal(ctx context.Context, ownerID uuid.UUID, at time.Time) error
 	TouchLastUsed(ctx context.Context, id uuid.UUID, at time.Time) error

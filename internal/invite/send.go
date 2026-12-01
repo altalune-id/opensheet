@@ -13,6 +13,8 @@ import (
 
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/org"
+	"altalune.id/opensheet/internal/platform/audit"
+	"altalune.id/opensheet/internal/platform/ratelimit"
 	"altalune.id/opensheet/internal/platform/tenant"
 	"altalune.id/opensheet/mailer"
 	"altalune.id/opensheet/nanoid"
@@ -41,6 +43,12 @@ type SendWorkflow struct {
 	baseURL    string
 	tokenGen   TokenGenFunc
 	clock      func() time.Time
+	uow        tenant.UnitOfWork
+	limits     Limiter
+	counter    MemberCounter
+	audit      audit.Recording
+	sent       SentLog
+	recipients *ratelimit.Throttle
 	log        *slog.Logger
 	unexpected apperror.UnexpectedFunc
 }
@@ -66,6 +74,7 @@ func NewSendWorkflow(invites Store, mail mailer.Mailer, baseURL string, log *slo
 		baseURL:    strings.TrimRight(baseURL, "/"),
 		tokenGen:   nanoid.NewInviteToken,
 		clock:      func() time.Time { return time.Now().UTC() },
+		uow:        func(ctx context.Context, fn func(ctx context.Context) error) error { return fn(ctx) },
 		log:        log,
 		unexpected: unexpected,
 	}
@@ -120,11 +129,34 @@ func (w *SendWorkflow) Execute(ctx context.Context, req SendRequest) (*Invite, e
 	if req.Grant != nil {
 		inv.AllProjects, inv.ProjectIDs = req.Grant.All, slices.Clone(req.Grant.ProjectIDs)
 	}
-	if err := w.invites.Save(ctx, inv); err != nil {
-		span.RecordError(err)
-		return nil, w.unexpected(ctx, "invite.Send: save", fmt.Errorf("invite.Send: save: %w", err),
-			"invite_id", inv.ID)
+	err = w.uow(ctx, func(ctx context.Context) error {
+		if err := w.lockOrg(ctx, tc.OrgID); err != nil {
+			return err
+		}
+		if err := w.replacePending(ctx, inv); err != nil {
+			return err
+		}
+		if err := w.checkSeats(ctx, tc.OrgID); err != nil {
+			return err
+		}
+		if err := w.checkDaily(ctx, tc.OrgID); err != nil {
+			return err
+		}
+		if err := w.recipients.Check(ctx, RecipientRule(), recipientSubject(tc.OrgID, inv.Email)); err != nil {
+			return err
+		}
+		if err := w.invites.Save(ctx, inv); err != nil {
+			span.RecordError(err)
+			return w.unexpected(ctx, "invite.Send: save", fmt.Errorf("invite.Send: save: %w", err),
+				"invite_id", inv.ID)
+		}
+		return record(ctx, w.audit, inviteEvent("invite.sent", inv))
+	})
+	if err != nil {
+		return nil, err
 	}
+	// NOTE: spent after commit, so a rolled-back send costs nothing; concurrent sends to one address can overshoot the budget slightly.
+	_ = w.recipients.Spend(ctx, RecipientRule(), recipientSubject(tc.OrgID, inv.Email))
 
 	msg := mailer.Message{
 		To:      inv.Email,

@@ -285,3 +285,26 @@ func IsNotConfiguredError(err error) bool {
 	_, ok := errors.AsType[*NotConfiguredError](err)
 	return ok
 }
+
+// NotConnectorError refuses a Google account to anyone but the member who connected it, owners included.
+type NotConnectorError struct{ ID string }
+
+func (e *NotConnectorError) Error() string {
+	return "credential " + e.ID + ": only the member who connected this Google account may use it"
+}
+
+// ToAppError converts the typed error into the wire envelope.
+func (e *NotConnectorError) ToAppError() *apperror.AppError {
+	return apperror.New(
+		apperror.CodePermissionDenied,
+		"Only the member who connected this Google account may use it",
+		codes.PermissionDenied,
+		&apperrorv1.ErrorDetail{Code: apperror.CodePermissionDenied},
+	)
+}
+
+// IsNotConnectorError reports whether err's chain contains a *NotConnectorError.
+func IsNotConnectorError(err error) bool {
+	_, ok := errors.AsType[*NotConnectorError](err)
+	return ok
+}

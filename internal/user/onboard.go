@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"github.com/google/uuid"
 
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/limits"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/tenant"
 )
 
@@ -106,6 +109,9 @@ type OnboardWorkflow struct {
 	unexpected apperror.UnexpectedFunc
 	now        func() time.Time
 	uow        tenant.UnitOfWork
+	limits     Limiter
+	counter    MemberCounter
+	audit      audit.Recording
 }
 
 // OnboardOption configures an OnboardWorkflow.
@@ -114,6 +120,11 @@ type OnboardOption func(*OnboardWorkflow)
 // WithOnboardUnitOfWork commits an auto-accepted invite and its membership together.
 func WithOnboardUnitOfWork(uow tenant.UnitOfWork) OnboardOption {
 	return func(w *OnboardWorkflow) { w.uow = uow }
+}
+
+// WithOnboardAudit records each auto-accepted invite through r, in the membership's transaction.
+func WithOnboardAudit(r audit.Recording) OnboardOption {
+	return func(w *OnboardWorkflow) { w.audit = r }
 }
 
 // NewOnboardWorkflow constructs an OnboardWorkflow with typed dependencies.
@@ -184,7 +195,7 @@ func (w *OnboardWorkflow) onboardSelfhosted(ctx context.Context, userID uuid.UUI
 	}
 
 	if err := w.acceptInvite(ctx, inv, userID); err != nil {
-		return OnboardResult{}, err
+		return OnboardResult{}, joinRefusedSignup(err, userID, userEmail)
 	}
 	projectID, err := w.pickProject(ctx, o.ID, userID)
 	if err != nil {
@@ -213,13 +224,21 @@ func (w *OnboardWorkflow) onboardCloud(ctx context.Context, userID uuid.UUID, us
 		return OnboardResult{}, &SignupRequiredError{UserID: userID.String(), Email: userEmail}
 	}
 	if err := w.acceptInvite(ctx, inv, userID); err != nil {
-		return OnboardResult{}, err
+		return OnboardResult{}, joinRefusedSignup(err, userID, userEmail)
 	}
 	projectID, err := w.pickProject(ctx, inv.OrgID, userID)
 	if err != nil {
 		return OnboardResult{}, err
 	}
 	return OnboardResult{OrgID: inv.OrgID, ProjectID: projectID}, nil
+}
+
+// NOTE: a limit refusal lets the sign-in through with no tenant; the invite stays pending and JoinRefused carries the notice.
+func joinRefusedSignup(err error, userID uuid.UUID, email string) error {
+	if re, ok := errors.AsType[*limits.ReachedError](err); ok {
+		return &SignupRequiredError{UserID: userID.String(), Email: email, JoinRefused: re}
+	}
+	return err
 }
 
 // SECURITY: the caller is mid-login and holds no tenant scope yet, so bind to the inviting org.
@@ -231,11 +250,20 @@ func (w *OnboardWorkflow) acceptInvite(ctx context.Context, inv *InviteRef, user
 		if !member && !IsMembershipMissingError(err) {
 			return w.unexpected(ctx, "user.Onboard: membership lookup", err)
 		}
+		if !member {
+			if err := w.checkJoin(tctx, userID, inv.OrgID); err != nil {
+				return err
+			}
+		}
 		now := w.now()
 		accepted := *inv
 		accepted.AcceptedAt = &now
 		if err := w.invites.Save(tctx, &accepted); err != nil {
 			return w.unexpected(ctx, "user.Onboard: accept invite", err)
+		}
+		e := audit.Event{Action: "invite.accepted", TargetKind: "invite", TargetID: inv.ID.String(), Detail: map[string]string{"invitee_email": inv.Email, "role": roleLabel(inv.Role, inv.RoleID)}}
+		if err := w.audit.Do(tctx, func(context.Context) (audit.Event, error) { return e, nil }); err != nil {
+			return err
 		}
 		if member {
 			return nil
@@ -327,4 +355,11 @@ func SlugFromEmail(email, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+func roleLabel(role string, roleID uuid.UUID) string {
+	if roleID != uuid.Nil {
+		return role + ":" + roleID.String()
+	}
+	return role
 }

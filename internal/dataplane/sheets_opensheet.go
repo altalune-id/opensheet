@@ -18,6 +18,7 @@ import (
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/i18n"
 	"altalune.id/opensheet/internal/platform/authn"
+	"altalune.id/opensheet/internal/platform/ratelimit"
 	"altalune.id/opensheet/internal/sheet"
 )
 
@@ -79,6 +80,7 @@ type sheetHandler struct {
 	caps       Capabilities
 	defaultTTL time.Duration
 	challenge  string
+	public     func(*http.Request) error
 	log        *slog.Logger
 }
 
@@ -97,7 +99,9 @@ type SheetHandlerParams struct {
 	Caps       Capabilities
 	DefaultTTL time.Duration
 	Challenge  string
-	Log        *slog.Logger
+	// PublicLimit, when set, spends an anonymous caller's budget before a public sheet is read.
+	PublicLimit func(*http.Request) error
+	Log         *slog.Logger
 }
 
 // NewSheetHandler returns the data plane mounted under p.BasePath+"/api/v1".
@@ -113,6 +117,7 @@ func NewSheetHandler(p SheetHandlerParams) http.Handler {
 		caps:       p.Caps,
 		defaultTTL: p.DefaultTTL,
 		challenge:  p.Challenge,
+		public:     p.PublicLimit,
 		log:        p.Log.With("surface", "data"),
 	}
 	inner := http.NewServeMux()
@@ -304,10 +309,13 @@ func (h *sheetHandler) allowRead(r *http.Request, sc sheetScope) (*http.Request,
 		return h.authorize(r, sc, authn.ScopeSheetsRead)
 	}
 	// SECURITY: the capability gates the read, not only the create, so a sheet published while it was on stops serving once it is off.
-	if h.caps.PublicSheets {
+	if !h.caps.PublicSheets {
+		return r, &SheetNotFoundError{cause: publicDisabled()}
+	}
+	if h.public == nil {
 		return r, nil
 	}
-	return r, &SheetNotFoundError{cause: publicDisabled()}
+	return r, h.public(r)
 }
 
 // SECURITY: every refusal becomes the shared SheetNotFoundError, so a key for another project, a key missing the scope, a key not granted this sheet and a slug that does not exist are one indistinguishable answer.
@@ -328,8 +336,14 @@ func credentialOf(r *http.Request) string {
 	return raw
 }
 
-// SECURITY: an outage is the one answer that is not the masked not-found, so a caller retries instead of reading the sheet as gone.
+// SECURITY: an outage, a rate limit and a valid credential whose holder is refused, such as a suspended person, are the only answers that are not the masked not-found.
 func refusal(err error) error {
+	if ae, ok := apperror.AsAppError(err); ok && authn.IsRefusedError(err) {
+		return ae
+	}
+	if ratelimit.IsLimitedError(err) {
+		return err
+	}
 	if authn.IsUnavailableError(err) {
 		return apperror.New(
 			apperror.CodeTokenUnavailable,
@@ -424,6 +438,9 @@ func (h *sheetHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		"method", r.Method, "path", r.URL.Path, "code", ae.Code(), "err", err)
 	body, _ := json.Marshal(sheetErrorEnvelope{Error: sheetErrorBody{Code: ae.Code(), Message: ae.Message()}})
 	head := w.Header()
+	if le, ok := ratelimit.AsLimitedError(err); ok {
+		head.Set("Retry-After", strconv.Itoa(le.RetryAfterSeconds()))
+	}
 	head.Set("Content-Type", "application/json; charset=utf-8")
 	head.Set("Cache-Control", "no-store")
 	w.WriteHeader(status)

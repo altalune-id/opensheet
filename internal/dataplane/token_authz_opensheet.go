@@ -8,6 +8,7 @@ import (
 
 	"altalune.id/opensheet/internal/platform/authn"
 	"altalune.id/opensheet/internal/platform/authz"
+	"altalune.id/opensheet/internal/platform/ratelimit"
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/platform/tenant"
 	"altalune.id/opensheet/internal/platform/tokens"
@@ -40,7 +41,16 @@ func NewCredentialAuthorizer(keys, people identity, b binder, keyScheme authn.Sc
 	return &credentialAuthorizer{keys: keys, tokens: people, bind: b, scheme: keyScheme}
 }
 
+// SECURITY: a failed credential is noted here, where it is judged, because the data plane answers it with the masked 404.
 func (a *credentialAuthorizer) Authenticate(ctx context.Context, raw string) (session.Principal, error) {
+	p, err := a.identify(ctx, raw)
+	if err != nil {
+		ratelimit.NoteFailedCredential(ctx)
+	}
+	return p, err
+}
+
+func (a *credentialAuthorizer) identify(ctx context.Context, raw string) (session.Principal, error) {
 	if a.scheme.Looks(raw) == authn.ShapeAPIKey {
 		return a.keys.Authenticate(ctx, raw)
 	}
@@ -113,7 +123,7 @@ func (h *sheetHandler) verifyBearer(next http.Handler) http.Handler {
 			}
 			h.fail(w, r, err)
 			return
-		case authn.IsUnavailableError(err):
+		case authn.IsUnavailableError(err), authn.IsRefusedError(err):
 			h.fail(w, r, refusal(err))
 			return
 		}

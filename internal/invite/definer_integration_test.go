@@ -236,9 +236,14 @@ func (f *inviteDefinerFixture) seedTiedInvites(t *testing.T, email string, ids [
 	t.Helper()
 	tied := time.Now().UTC().Truncate(time.Microsecond)
 	for i := len(ids) - 1; i >= 0; i-- {
+		orgID := uuid.New()
 		_, err := f.migDB.ExecContext(t.Context(),
+			"INSERT INTO public."+f.prefix+"orgs (id, slug, name, system, created_by, created_at, updated_at) VALUES ($1,$2,'Tied',false,$3,$4,$4)",
+			orgID, "tied-"+orgID.String()[:8], f.userID, tied)
+		require.NoError(t, err)
+		_, err = f.migDB.ExecContext(t.Context(),
 			"INSERT INTO public."+f.prefix+"invites (id, org_id, email, role, token_hash, expires_at, accepted_at, invited_by, created_at) VALUES ($1,$2,$3,'member',$4,$5,NULL,$6,$7)",
-			ids[i], f.orgID, email, "hash-"+ids[i].String(), tied.Add(time.Hour), f.userID, tied)
+			ids[i], orgID, email, "hash-"+ids[i].String(), tied.Add(time.Hour), f.userID, tied)
 		require.NoError(t, err)
 	}
 

@@ -23,6 +23,9 @@ index opensheet_api_keys_secret_hash_key
 CREATE UNIQUE INDEX opensheet_api_keys_secret_hash_key
   ON opensheet_api_keys (secret_hash)
 
+index opensheet_audit_events_org_time_idx
+CREATE INDEX opensheet_audit_events_org_time_idx ON opensheet_audit_events (org_id, occurred_at DESC)
+
 index opensheet_credentials_authorized_by_idx
 CREATE INDEX opensheet_credentials_authorized_by_idx
   ON opensheet_credentials (authorized_by_user_id)
@@ -38,6 +41,11 @@ CREATE INDEX opensheet_invite_projects_org_project_idx
 index opensheet_invites_email_pending_idx
 CREATE INDEX opensheet_invites_email_pending_idx
   ON opensheet_invites (email)
+  WHERE accepted_at IS NULL
+
+index opensheet_invites_pending_org_email_key
+CREATE UNIQUE INDEX opensheet_invites_pending_org_email_key
+  ON opensheet_invites (org_id, lower(email))
   WHERE accepted_at IS NULL
 
 index opensheet_invites_role_idx
@@ -200,6 +208,23 @@ CREATE TABLE "opensheet_api_keys" (
   )
 )
 
+table opensheet_audit_events
+CREATE TABLE opensheet_audit_events (
+  id           TEXT PRIMARY KEY,
+  org_id       TEXT NOT NULL,
+  project_id   TEXT,
+  actor_kind   TEXT NOT NULL CHECK (actor_kind IN ('user','staff','api_key','system')),
+  actor_id     TEXT,
+  actor_email  TEXT NOT NULL DEFAULT '',
+  action       TEXT NOT NULL,
+  target_kind  TEXT NOT NULL DEFAULT '',
+  target_id    TEXT NOT NULL DEFAULT '',
+  reason       TEXT NOT NULL DEFAULT '',
+  request_id   TEXT NOT NULL DEFAULT '',
+  detail       TEXT NOT NULL DEFAULT '{}',
+  occurred_at  TEXT NOT NULL
+)
+
 table opensheet_bootstrap
 CREATE TABLE opensheet_bootstrap (
   id            INTEGER PRIMARY KEY CHECK (id = 1),
@@ -253,6 +278,17 @@ CREATE TABLE "opensheet_invites" (
   CONSTRAINT opensheet_invites_role_fk FOREIGN KEY (org_id, role_id) REFERENCES opensheet_roles (org_id, id)
 )
 
+table opensheet_limit_overrides
+CREATE TABLE opensheet_limit_overrides (
+  subject_kind  TEXT NOT NULL CHECK (subject_kind IN ('user','org','project')),
+  subject_id    TEXT NOT NULL,
+  key           TEXT NOT NULL,
+  value         INTEGER CHECK (value IS NULL OR value >= 0),
+  updated_at    TEXT NOT NULL,
+  updated_by    TEXT,
+  PRIMARY KEY (subject_kind, subject_id, key)
+)
+
 table opensheet_membership_projects
 CREATE TABLE opensheet_membership_projects (
   org_id         TEXT NOT NULL REFERENCES opensheet_orgs(id) ON DELETE CASCADE,
@@ -288,7 +324,7 @@ CREATE TABLE opensheet_orgs (
   created_by          TEXT NOT NULL REFERENCES opensheet_users(id),
   created_at          TEXT NOT NULL,
   updated_at          TEXT NOT NULL
-)
+, plan TEXT NOT NULL DEFAULT 'first')
 
 table opensheet_outbox_entries
 CREATE TABLE opensheet_outbox_entries (
@@ -305,6 +341,16 @@ CREATE TABLE opensheet_outbox_entries (
   created_at          TEXT NOT NULL,
   delivered_at        TEXT,
   UNIQUE (org_id, event_id, target)
+)
+
+table opensheet_plan_limits
+CREATE TABLE opensheet_plan_limits (
+  plan        TEXT NOT NULL,
+  key         TEXT NOT NULL,
+  value       INTEGER CHECK (value IS NULL OR value >= 0),
+  updated_at  TEXT NOT NULL,
+  updated_by  TEXT,
+  PRIMARY KEY (plan, key)
 )
 
 table opensheet_projects
@@ -452,7 +498,7 @@ CREATE TABLE opensheet_users (
   terms_accepted_at   TEXT,
   created_at          TEXT NOT NULL,
   updated_at          TEXT NOT NULL
-, theme TEXT NOT NULL DEFAULT '', color_mode TEXT NOT NULL DEFAULT '', tips_seen TEXT NOT NULL DEFAULT '[]', last_project_id TEXT DEFAULT NULL REFERENCES opensheet_projects(id) ON DELETE SET NULL)
+, theme TEXT NOT NULL DEFAULT '', color_mode TEXT NOT NULL DEFAULT '', tips_seen TEXT NOT NULL DEFAULT '[]', last_project_id TEXT DEFAULT NULL REFERENCES opensheet_projects(id) ON DELETE SET NULL, suspended_at TEXT, last_sign_in_at TEXT)
 
 table opensheet_webhook_deliveries
 CREATE TABLE opensheet_webhook_deliveries (
@@ -488,6 +534,18 @@ CREATE TABLE opensheet_webhook_endpoints (
   updated_at          TEXT NOT NULL,
   CHECK (secret_secondary IS NULL OR length(secret_secondary) > 0)
 )
+
+trigger opensheet_audit_events_no_delete
+CREATE TRIGGER opensheet_audit_events_no_delete BEFORE DELETE ON opensheet_audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only');
+END
+
+trigger opensheet_audit_events_no_update
+CREATE TRIGGER opensheet_audit_events_no_update BEFORE UPDATE ON opensheet_audit_events
+BEGIN
+  SELECT RAISE(ABORT, 'audit_events is append-only');
+END
 
 trigger opensheet_users_revoke_keys
 CREATE TRIGGER opensheet_users_revoke_keys

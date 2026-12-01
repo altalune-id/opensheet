@@ -377,7 +377,10 @@ func TestSpreadsheetHandler_NoAccessCalloutOffersPickOnlyToTheConnector(t *testi
 		url.Values{"credential_id": {c.ID.String()}, "google_file_id": {"1OtherFileId"}}.Encode(), true)
 	tabs := f.doEN(t, http.MethodGet, f.path("/spreadsheets/"+sp.ID.String()+"/tabs"), "", false)
 	bulk := f.doEN(t, http.MethodGet, f.path("/spreadsheets/"+sp.ID.String()+"/publish"), "", false)
-	for name, rec := range map[string]*httptest.ResponseRecorder{"register": register, "tabs": tabs, "bulk": bulk} {
+	require.Equal(t, http.StatusOK, register.Code)
+	assert.Contains(t, register.Body.String(), "ROL001", "an owner may not register through a teammate's Google account")
+	assert.NotContains(t, register.Body.String(), "/spreadsheets/pick")
+	for name, rec := range map[string]*httptest.ResponseRecorder{"tabs": tabs, "bulk": bulk} {
 		require.Equal(t, http.StatusOK, rec.Code, name)
 		assert.Contains(t, rec.Body.String(), `data-no-access="google_oauth"`, name)
 		assert.NotContains(t, rec.Body.String(), "/spreadsheets/pick", name)

@@ -89,7 +89,7 @@ templ termsAccept(d web.LayoutData, id, termsURL, privacyURL string) {
 
 templ wrongAccount(d web.LayoutData) {
 	<form method="post" action={ templ.SafeURL(d.Href("/logout")) }>
-		<button type="submit" class={ ButtonClass(ButtonGhost) }>{ d.Tr("welcome.wrong_account") }</button>
+		<button type="submit" class="link link-hover text-sm font-medium">{ d.Tr("welcome.wrong_account") }</button>
 	</form>
 }
 

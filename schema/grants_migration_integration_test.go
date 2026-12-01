@@ -54,10 +54,10 @@ func TestMigration_OwnerMustBeAllProjectsPostgres(t *testing.T) {
 	require.NoError(t, exec(member, rolesOrg, rolesUser2, "admin", false, t0))
 	require.Error(t, exec(`UPDATE `+p+`memberships SET role = 'owner' WHERE user_id = $1`, rolesUser2), "promoting a restricted member to owner")
 
-	invite := `INSERT INTO ` + p + `invites (id, org_id, email, role, all_projects, token_hash, expires_at, invited_by, created_at) VALUES (gen_random_uuid(), $1, 'n@x.co', $2, $3, $4, $6, $5, $6)`
-	require.Error(t, exec(invite, rolesOrg, "owner", false, "h1", rolesUser, t0), "a restricted owner invite")
-	require.NoError(t, exec(invite, rolesOrg, "owner", true, "h1", rolesUser, t0))
-	require.NoError(t, exec(invite, rolesOrg, "member", false, "h2", rolesUser, t0))
+	invite := `INSERT INTO ` + p + `invites (id, org_id, email, role, all_projects, token_hash, expires_at, invited_by, created_at) VALUES (gen_random_uuid(), $1, $7, $2, $3, $4, $6, $5, $6)`
+	require.Error(t, exec(invite, rolesOrg, "owner", false, "h1", rolesUser, t0, "n@x.co"), "a restricted owner invite")
+	require.NoError(t, exec(invite, rolesOrg, "owner", true, "h1", rolesUser, t0, "n@x.co"))
+	require.NoError(t, exec(invite, rolesOrg, "member", false, "h2", rolesUser, t0, "m@x.co"))
 }
 
 func TestMigration_GrantRowsCannotCrossOrgsPostgres(t *testing.T) {

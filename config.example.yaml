@@ -147,6 +147,8 @@ http:
   robotsTxt: ""
   # [required, secret, bootstrap] env: OPENSHEET_HTTP_STATE_SECRET
   stateSecret: ""
+  # [required] env: OPENSHEET_HTTP_TRUSTED_PROXY_HOPS
+  trustedProxyHops: 0
 
 i18n:
   # [required, bootstrap] env: OPENSHEET_I18N_DEFAULT_LOCALE
@@ -255,6 +257,10 @@ queue:
   # env: OPENSHEET_QUEUE_USER
   user: ""
 
+rateLimit:
+  # env: OPENSHEET_RATE_LIMIT_ENABLED
+  enabled: true
+
 scheduler:
   # [bootstrap] env: OPENSHEET_SCHEDULER_ENABLED
   enabled: true
@@ -335,6 +341,6 @@ tokens:
     # [secret] env: OPENSHEET_TOKENS_INTROSPECTION_CLIENT_SECRET
     clientSecret: ""
     # env: OPENSHEET_TOKENS_INTROSPECTION_MAX_PER_MINUTE
-    maxPerMinute: 0
+    maxPerMinute: 1200
   # [required, mode:cloud] env: OPENSHEET_TOKENS_ISSUER
   issuer: ""

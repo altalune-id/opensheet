@@ -21,7 +21,7 @@ const (
 	// DefaultCacheTTL is the zero TTL, meaning "use the configured cache default".
 	DefaultCacheTTL time.Duration = 0
 	// MinCacheTTL is the smallest explicit per-sheet cache TTL.
-	MinCacheTTL = time.Second
+	MinCacheTTL = 30 * time.Second
 	// MaxCacheTTL is the largest explicit per-sheet cache TTL.
 	MaxCacheTTL = 24 * time.Hour
 	// SlugMaxLen is the longest permitted slug.
@@ -189,7 +189,7 @@ func validateTTL(ttl time.Duration) error {
 		return nil
 	}
 	if ttl < MinCacheTTL {
-		return &InvalidTTLError{TTL: ttl, Reason: "below 1s"}
+		return &InvalidTTLError{TTL: ttl, Reason: "below 30s"}
 	}
 	if ttl > MaxCacheTTL {
 		return &InvalidTTLError{TTL: ttl, Reason: "above 24h"}
@@ -203,4 +203,10 @@ func validateTTL(ttl time.Duration) error {
 // NOTE: both schemas store whole seconds (cache_ttl_secs); validateTTL rejects sub-second precision so this cannot truncate.
 func secsFromTTL(ttl time.Duration) int64 { return int64(ttl / time.Second) }
 
-func ttlFromSecs(secs int64) time.Duration { return time.Duration(secs) * time.Second }
+// NOTE: a sheet stored before the 30s floor reads as the floor, so no stored row needs rewriting.
+func ttlFromSecs(secs int64) time.Duration {
+	if secs <= 0 {
+		return DefaultCacheTTL
+	}
+	return max(time.Duration(secs)*time.Second, MinCacheTTL)
+}

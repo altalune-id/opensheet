@@ -2,6 +2,7 @@ package org_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"path/filepath"
@@ -59,4 +60,34 @@ func TestSQLite_SetRoleAndRemoveMemberDoNotWaitOnTheirOwnUnitOfWork(t *testing.T
 	require.Equal(t, org.RoleAdmin, m.Role)
 	_, err = store.MembershipOf(scoped, o.ID, other)
 	require.True(t, org.IsMembershipMissingError(err), "got %v", err)
+}
+
+type failingMembershipStore struct{ org.Store }
+
+func (failingMembershipStore) SaveMembership(context.Context, *org.Membership) error {
+	return errors.New("membership insert failed")
+}
+
+func TestOrgCreate_MembershipFailureRollsBackOrg(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.Defaults()
+	dbCfg := db.DBConfig{Driver: db.DriverSQLite, DSN: filepath.Join(t.TempDir(), "org.db"), TablePrefix: cfg.DB.TablePrefix}
+	pool, err := db.OpenPool(ctx, dbCfg, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = pool.Close() })
+	require.NoError(t, schema.MigrateUp(ctx, pool.W, cfg))
+
+	unexpected := func(_ context.Context, msg string, cause error, _ ...any) *apperror.AppError {
+		return apperror.New("opensheet.unexpected", msg, codes.Internal, &apperrorv1.ErrorDetail{Code: "opensheet.unexpected"}).WithCause(cause)
+	}
+	svc := org.NewService(failingMembershipStore{org.NewStore(dbCfg, pool, nil)}, capabilities.Capabilities{OrgCreation: true},
+		slog.New(slog.NewTextHandler(io.Discard, nil)), unexpected, tenant.NewUnitOfWork(dbCfg, pool, nil))
+	owner := seedUser(t, pool.W, cfg.DB.TablePrefix)
+
+	_, err = svc.Create(ctx, org.CreateRequest{Slug: "acme", Name: "Acme", OwnerID: owner})
+	require.Error(t, err)
+
+	var n int
+	require.NoError(t, pool.W.QueryRowContext(ctx, "SELECT count(*) FROM "+cfg.DB.TablePrefix+"orgs WHERE slug = 'acme'").Scan(&n))
+	require.Zero(t, n, "the org row must roll back with its failed membership")
 }

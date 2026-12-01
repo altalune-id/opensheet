@@ -27,7 +27,7 @@ func hasUsableKey(ctx context.Context, keys *apikey.Service, projectID uuid.UUID
 	return slices.ContainsFunc(ks, func(k *apikey.APIKey) bool { return k.Usable(now) }), nil
 }
 
-func sheetName(sh *sheet.Sheet) string { return cmp.Or(sh.Tab, sh.Slug) }
+func sheetName(sh *sheet.Sheet) string { return cmp.Or(sh.Tab, sh.Slug, sh.ID.String()) }
 
 func firstPublic(sheets []*sheet.Sheet) *sheet.Sheet {
 	if i := slices.IndexFunc(sheets, func(s *sheet.Sheet) bool { return s.Visibility == sheet.VisibilityPublic }); i >= 0 {

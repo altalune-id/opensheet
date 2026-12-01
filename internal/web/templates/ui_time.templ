@@ -9,7 +9,7 @@ import (
 // Time renders t as a time element with a relative label and an absolute title.
 templ Time(d web.LayoutData, t time.Time) {
 	{{ rel, abs := web.FormatTime(t, d.Translator, time.Now()) }}
-	<time datetime={ t.UTC().Format(time.RFC3339) } title={ abs }>{ rel }</time>
+	<time datetime={ t.UTC().Format(time.RFC3339) } title={ abs } data-local-title>{ rel }</time>
 }
 
 // LocalTime renders an RFC 3339 timestamp that localtime.js rewrites in the browser's timezone.

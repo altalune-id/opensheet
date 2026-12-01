@@ -46,6 +46,7 @@ func projectNav() []navGroup {
 //i18n:use nav.members
 //i18n:use nav.invites
 //i18n:use nav.roles
+//i18n:use nav.activity
 func orgNav(canManageMembers bool) []navItem {
 	items := []navItem{
 		{Key: "overview", Path: "", Icon: "layout-dashboard", LabelKey: "nav.overview"},
@@ -56,6 +57,7 @@ func orgNav(canManageMembers bool) []navItem {
 		items = append(items,
 			navItem{Key: "invites", Path: "/invites", Icon: "mail", LabelKey: "nav.invites"},
 			navItem{Key: "roles", Path: "/roles", Icon: "list-checks", LabelKey: "nav.roles"},
+			navItem{Key: "activity", Path: "/activity", Icon: "clock", LabelKey: "nav.activity"},
 		)
 	}
 	return append(items, navItem{Key: "apikeys", Path: "/apikeys", Icon: "key", LabelKey: "nav.apikeys"})

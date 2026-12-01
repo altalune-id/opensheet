@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/oauth2"
+	driveapi "google.golang.org/api/drive/v3"
 	sheetsapi "google.golang.org/api/sheets/v4"
 
 	"altalune.id/opensheet/gworkspace"
@@ -32,15 +33,32 @@ type WriterFactory func(ctx context.Context, ts oauth2.TokenSource) (*Writer, er
 // Writer mutates spreadsheets on behalf of one credential. NOTE: the embedded *Client is method-set separation — a plain *Client carries no write methods — not proof of the token's scope.
 type Writer struct {
 	*Client
+	drive *driveapi.Service
 }
 
 // NewWriter builds a Writer whose every request carries a token from ts.
 func NewWriter(ctx context.Context, ts oauth2.TokenSource, opts ...gworkspace.Option) (*Writer, error) {
-	svc, err := newService(ctx, ts, ScopeReadWrite, opts...)
+	apiOpts, err := gworkspace.ClientOptions(ts, ScopeReadWrite, opts...)
 	if err != nil {
 		return nil, err
 	}
-	return &Writer{Client: &Client{svc: svc}}, nil
+	svc, err := sheetsapi.NewService(ctx, apiOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("gsheet: build service: %w", err)
+	}
+	drv, err := driveapi.NewService(ctx, apiOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("gsheet: build drive service: %w", err)
+	}
+	return &Writer{Client: &Client{svc: svc}, drive: drv}, nil
+}
+
+// DeleteFile deletes a file the app created; drive.file allows deleting only those. https://developers.google.com/workspace/drive/api/reference/rest/v3/files/delete
+func (w *Writer) DeleteFile(ctx context.Context, fileID string) error {
+	if err := w.drive.Files.Delete(fileID).Context(ctx).Do(); err != nil {
+		return gworkspace.Translate(err, "")
+	}
+	return nil
 }
 
 // AppendResult reports the 1-based spreadsheet row an append landed on and how many rows Google wrote.

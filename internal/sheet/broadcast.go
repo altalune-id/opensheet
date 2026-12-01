@@ -6,7 +6,10 @@ import (
 	"github.com/google/uuid"
 
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/limits"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/queue"
+	"altalune.id/opensheet/internal/platform/tenant"
 )
 
 // Queue emits the broadcast that tells every replica a sheet's cached snapshots changed.
@@ -27,7 +30,10 @@ type snapshotInvalidatedV1 struct {
 type Option func(*options)
 
 type options struct {
-	queue Queue
+	queue  Queue
+	limits limits.Checker
+	uow    tenant.UnitOfWork
+	audit  audit.Recording
 }
 
 // WithQueue makes every snapshot invalidation reach the other replicas through q.
@@ -40,7 +46,7 @@ func WithQueue(q Queue) Option {
 }
 
 func optionsOf(opts []Option) options {
-	o := options{queue: noQueue{}}
+	o := options{queue: noQueue{}, uow: func(ctx context.Context, fn func(ctx context.Context) error) error { return fn(ctx) }}
 	for _, opt := range opts {
 		opt(&o)
 	}

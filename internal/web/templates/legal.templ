@@ -1,6 +1,8 @@
 package templates
 
 import (
+	"time"
+
 	"altalune.id/opensheet/internal/i18n"
 	"altalune.id/opensheet/internal/legal"
 	"altalune.id/opensheet/internal/web"
@@ -13,7 +15,7 @@ type LegalView struct {
 
 templ LegalPage(d web.LayoutData, v LegalView) {
 	<section class="mx-auto flex w-full max-w-[65ch] min-w-0 flex-col gap-6">
-		@PageHeader(d, PageHeaderProps{Eyebrow: d.Tr("legal.eyebrow"), Title: v.Doc.Title, Subtitle: legalUpdated(d, v)})
+		@PageHeader(d, PageHeaderProps{Eyebrow: d.Tr("legal.eyebrow"), Title: v.Doc.Title, Meta: legalMeta(d, v)})
 		if d.Locale != "" && d.Locale != i18n.EnUS {
 			<p data-legal-english-only class="text-sm text-base-content/70">{ d.Tr("legal.english_only") }</p>
 		}
@@ -46,16 +48,22 @@ templ LegalPage(d web.LayoutData, v LegalView) {
 			} else {
 				<a href={ templ.SafeURL(d.Href("/privacy")) } class="link link-hover">{ d.Tr("welcome.privacy_link") }</a>
 			}
-			<a href={ templ.SafeURL(d.Href("/login")) } class="link link-hover">{ d.Tr("legal.back_to_sign_in") }</a>
+			if d.Principal == nil || d.Principal.Email == "" {
+				<a href={ templ.SafeURL(d.Href("/login")) } class="link link-hover">{ d.Tr("legal.back_to_sign_in") }</a>
+			}
 		</footer>
 	</section>
 }
 
-func legalUpdated(d web.LayoutData, v LegalView) string {
+func legalMeta(d web.LayoutData, v LegalView) templ.Component {
 	if v.Doc.UpdatedAt.IsZero() {
-		return ""
+		return nil
 	}
-	return d.Tr("legal.updated_at") + " " + v.Doc.UpdatedAt.Format("2006-01-02")
+	return legalUpdated(d, v.Doc.UpdatedAt.UTC().Format(time.DateOnly))
+}
+
+templ legalUpdated(d web.LayoutData, day string) {
+	{ d.Tr("legal.updated_at") + " " }<time datetime={ day } data-local="date" data-tz="UTC">{ day }</time>
 }
 
 templ LegalLayout(d web.LayoutData, v LegalView) {

@@ -140,10 +140,10 @@ func buildOSHarnessOn(t *testing.T, p session.Principal, aerr error, realKeys bo
 
 	sl := testSealer(t)
 	orgSvc := org.NewService(orgs, capabilities.Capabilities{OrgCreation: true}, log, reporter.Unexpected, fakes.UnitOfWork)
-	projectSvc := project.NewService(projs, log, reporter.Unexpected)
+	projectSvc := project.NewService(projs, log, reporter.Unexpected, fakes.UnitOfWork)
 	credSvc := credential.NewService(creds, log, reporter.Unexpected, sl)
 	sprdSvc := spreadsheet.NewService(sprds, log, reporter.Unexpected, stubTokenSources{}, googleFactory(t),
-		stubTokenSources{}, googleWriterFactory(t))
+		stubTokenSources{}, googleWriterFactory(t), spreadsheet.WithBindGuard(credSvc))
 	publishWorkflow := sheet.NewPublishWorkflow(anySheetSource{}, stubTokenSources{}, fakes.NewSheetReauthers(),
 		googleFactory(t), log, reporter.Unexpected)
 	sheetSvc := sheet.NewService(shts, log, reporter.Unexpected, publicSheetsOn{}, snaps,
@@ -187,6 +187,16 @@ func (h *osHarness) seedProject(orgID uuid.UUID) *project.Project {
 		h.t.Fatalf("save project: %v", err)
 	}
 	return proj
+}
+
+func (h *osHarness) seedCredential(orgID, projectID, connector uuid.UUID) uuid.UUID {
+	h.t.Helper()
+	c, err := credential.New(uuid.Nil, orgID, projectID, connector, "cred-"+uuid.NewString()[:8], credential.KindGoogleOAuth, "a@example.com", []byte("sealed"))
+	if err != nil {
+		h.t.Fatalf("credential.New: %v", err)
+	}
+	h.creds.Seed(c)
+	return c.ID
 }
 
 func (h *osHarness) mintKey(orgID, projectID uuid.UUID, scopes []string, resourceIDs []uuid.UUID) string {
@@ -235,6 +245,10 @@ func (p harnessPublisher) Publish(ctx context.Context, spreadsheetID uuid.UUID, 
 }
 
 func (harnessPublisher) ValidSlug(slug string) error { return sheet.ValidateSlug(slug) }
+
+func (p harnessPublisher) PublishAllowed(ctx context.Context, n int64) error {
+	return p.svc.PublishAllowed(ctx, n)
+}
 
 type anySheetSource struct{}
 

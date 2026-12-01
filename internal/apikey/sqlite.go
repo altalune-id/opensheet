@@ -317,6 +317,18 @@ func (s *sqliteStore) ListOrg(ctx context.Context) ([]*APIKey, error) {
 		AND(s.keys.Kind.EQ(sqlite.String(string(KindOrg)))))
 }
 
+func (s *sqliteStore) ListOrgWide(ctx context.Context) ([]*APIKey, error) {
+	tx, owned, tc, err := s.txAcquire(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if owned {
+		defer func() { _ = tx.Rollback() }()
+	}
+	return s.queryMany(ctx, tx, "ListOrgWide", s.keys.OrgID.EQ(sqlite.String(tc.OrgID.String())).
+		AND(s.keys.Kind.IN(sqlite.String(string(KindOrg)), sqlite.String(string(KindPersonal)))))
+}
+
 func (s *sqliteStore) ListPersonal(ctx context.Context, ownerID uuid.UUID) ([]*APIKey, error) {
 	tx, owned, tc, err := s.txAcquire(ctx)
 	if err != nil {

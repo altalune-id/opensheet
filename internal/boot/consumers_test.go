@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,8 +30,9 @@ func TestAssertConsumerWiring(t *testing.T) {
 		providers []queue.Provider
 		wantErr   string
 	}{
-		{"all wired", []queue.Provider{stubConsumerProvider{}}, ""},
-		{"todo slot missing", []queue.Provider{nil}, "todo"},
+		{"all wired", []queue.Provider{stubConsumerProvider{}, stubConsumerProvider{}}, ""},
+		{"todo slot missing", []queue.Provider{nil, stubConsumerProvider{}}, "todo"},
+		{"support slot missing", []queue.Provider{stubConsumerProvider{}, nil}, "support"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -46,7 +48,7 @@ func TestAssertConsumerWiring(t *testing.T) {
 
 func TestAssertConsumerWiring_LengthMismatchIsAnError(t *testing.T) {
 	require.Error(t, assertConsumerWiring(nil))
-	require.Error(t, assertConsumerWiring([]queue.Provider{stubConsumerProvider{}, stubConsumerProvider{}}))
+	require.Error(t, assertConsumerWiring([]queue.Provider{stubConsumerProvider{}, stubConsumerProvider{}, stubConsumerProvider{}}))
 }
 
 func TestConsumerDomains_MatchesProviderCount(t *testing.T) {
@@ -190,5 +192,7 @@ func TestPublishedConsumers_DropsTheUnmountedTodoConsumer(t *testing.T) {
 	if mountTodo {
 		return
 	}
-	require.Empty(t, handlersOf(publishedConsumers(all)), "the todo consumer is declared while todo is not mounted")
+	for _, h := range handlersOf(publishedConsumers(all)) {
+		require.NotEqual(t, "todo", strings.SplitN(h.Job.Name, ".", 2)[0], "the todo consumer is declared while todo is not mounted")
+	}
 }

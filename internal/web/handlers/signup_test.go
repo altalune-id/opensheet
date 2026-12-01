@@ -186,3 +186,58 @@ func TestSignupHandler_GetSignup_LogoutFormIsNotNested(t *testing.T) {
 	}
 	require.Zero(t, depth)
 }
+
+func TestSignup_RetryAfterProjectFailureCreatesNoSecondOrg(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.Cfg.Mode = config.ModeCloud
+	ctx := context.Background()
+	u, err := f.Users.Create(ctx, user.CreateRequest{Email: "alice@example.com", Name: "Alice", Source: user.SourceOIDC})
+	require.NoError(t, err)
+	p := session.Principal{UserID: u.ID, Email: u.Email, Name: u.Name}
+
+	h := handlers.NewSignupHandler(f.Deps, f.Users, f.Orgs, f.Projects)
+	mux := http.NewServeMux()
+	h.Register(mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, f.authedRequest(t, http.MethodPost, "/signup/complete", "org_name=Acme&org_slug=acme&project_name=Main&project_slug=NOT+A+SLUG", p))
+	require.Equal(t, http.StatusOK, rec.Code, "the project failure re-renders the form")
+	require.Contains(t, rec.Body.String(), "Could not create the first project.")
+
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, f.authedRequest(t, http.MethodPost, "/signup/complete", "org_name=Acme+Two&org_slug=acme-two&project_name=Main&project_slug=main", p))
+	assert.Equal(t, http.StatusSeeOther, rec.Code)
+	assert.Equal(t, "/", rec.Header().Get("Location"))
+
+	orgs, err := f.Orgs.List(ctx, u.ID)
+	require.NoError(t, err)
+	require.Len(t, orgs, 1, "a retry after a failed project must not create a second org")
+}
+
+func TestSignupHandler_GetSignup_ShowsJoinNoticeOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.Cfg.Mode = config.ModeCloud
+	u, err := f.Users.Create(context.Background(), user.CreateRequest{Email: "alice@example.com", Name: "Alice", Source: user.SourceOIDC})
+	require.NoError(t, err)
+	h := handlers.NewSignupHandler(f.Deps, f.Users, f.Orgs, f.Projects)
+	mux := http.NewServeMux()
+	h.Register(mux)
+
+	const notice = "Couldn't join Acme: Acme has 5 seats, all taken (0 pending)."
+	req := f.authedRequest(t, http.MethodGet, "/signup/complete", "", session.Principal{UserID: u.ID, Email: u.Email, Name: u.Name, Notice: notice})
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Contains(t, rec.Body.String(), "Couldn&#39;t join Acme")
+
+	again := httptest.NewRequest(http.MethodGet, "/signup/complete", nil)
+	for _, c := range req.Cookies() {
+		again.AddCookie(c)
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, again)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "Couldn&#39;t join Acme", "the notice shows once")
+}

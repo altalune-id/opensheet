@@ -15,6 +15,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/limits"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/db"
 	"altalune.id/opensheet/internal/platform/events"
 	"altalune.id/opensheet/internal/platform/outbox"
@@ -76,18 +78,26 @@ type Service struct {
 	sealer     sealer.Sealer
 	outbox     outbox.Store
 	projects   ProjectSlugs
+	limits     limits.Checker
+	uow        tenant.UnitOfWork
+	audit      audit.Recording
 }
 
 // NewService binds the service to its dependencies.
-func NewService(store Store, log *slog.Logger, unexpected apperror.UnexpectedFunc, sl sealer.Sealer, ob outbox.Store, projects ProjectSlugs) *Service {
-	return &Service{
+func NewService(store Store, log *slog.Logger, unexpected apperror.UnexpectedFunc, sl sealer.Sealer, ob outbox.Store, projects ProjectSlugs, opts ...Option) *Service {
+	s := &Service{
 		store:      store,
 		log:        log.With("module", "webhook"),
 		unexpected: unexpected,
 		sealer:     sl,
 		outbox:     ob,
 		projects:   projects,
+		uow:        func(ctx context.Context, fn func(ctx context.Context) error) error { return fn(ctx) },
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Enqueue fans t out to every active endpoint of the caller's project subscribed to it, inside the caller's unit of work.
@@ -155,7 +165,20 @@ func (s *Service) Create(ctx context.Context, rawURL, description string, types 
 	if e.Secrets.Primary, err = sealSecret(s.sealer, e.ID, slotPrimary, secret); err != nil {
 		return nil, "", s.sealFailure(ctx, span, "webhook.Create: seal", err, e.ID)
 	}
-	if err := s.save(ctx, span, "webhook.Create", e); err != nil {
+	sub := limits.Subject{Kind: limits.SubjectProject, ID: tc.ProjectID}
+	err = s.uow(ctx, func(ctx context.Context) error {
+		if err := limits.Guard(ctx, s.limits, limits.ProjectWebhooks, sub, 1, s.countEndpoints(tc)); err != nil {
+			if _, ok := apperror.AsAppError(err); ok {
+				return record(span, err)
+			}
+			return s.unexpected(ctx, "webhook.Create: limit", err, "org_id", tc.OrgID, "project_id", tc.ProjectID)
+		}
+		if err := s.save(ctx, span, "webhook.Create", e); err != nil {
+			return err
+		}
+		return s.audited(ctx, endpointEvent("webhook.created", e))
+	})
+	if err != nil {
 		return nil, "", err
 	}
 	span.SetAttributes(attribute.String("endpoint.id", e.ID.String()))
@@ -174,7 +197,10 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, rawURL, description 
 	if err := e.Update(rawURL, description, types, active); err != nil {
 		return nil, record(span, err)
 	}
-	if err := s.save(ctx, span, "webhook.Update", e); err != nil {
+	err = s.audit.Do(ctx, func(ctx context.Context) (audit.Event, error) {
+		return endpointEvent("webhook.updated", e), s.save(ctx, span, "webhook.Update", e)
+	})
+	if err != nil {
 		return nil, err
 	}
 	return e, nil
@@ -185,17 +211,20 @@ func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
 	ctx, span := startWithID(ctx, "webhook.Delete", id)
 	defer span.End()
 
-	if _, err := s.load(ctx, span, "webhook.Delete", id); err != nil {
+	e, err := s.load(ctx, span, "webhook.Delete", id)
+	if err != nil {
 		return err
 	}
-	if err := s.store.Delete(ctx, id); err != nil {
-		span.RecordError(err)
-		if IsNotFoundError(err) {
-			return err
+	return s.audit.Do(ctx, func(ctx context.Context) (audit.Event, error) {
+		if err := s.store.Delete(ctx, id); err != nil {
+			span.RecordError(err)
+			if IsNotFoundError(err) {
+				return audit.Event{}, err
+			}
+			return audit.Event{}, s.unexpected(ctx, "webhook.Delete: delete", err, "endpoint_id", id)
 		}
-		return s.unexpected(ctx, "webhook.Delete: delete", err, "endpoint_id", id)
-	}
-	return nil
+		return endpointEvent("webhook.deleted", e), nil
+	})
 }
 
 // ByID returns the identified endpoint when it belongs to the caller's tenant scope.
@@ -248,7 +277,10 @@ func (s *Service) Rotate(ctx context.Context, id uuid.UUID) (string, error) {
 			return "", s.sealFailure(ctx, span, "webhook.Rotate: seal secondary", err, id)
 		}
 	}
-	if err := s.saveSecrets(ctx, span, "webhook.Rotate", e, SealedSecrets{Primary: primary, Secondary: secondary}); err != nil {
+	err = s.audit.Do(ctx, func(ctx context.Context) (audit.Event, error) {
+		return endpointEvent("webhook.secret_rotated", e), s.saveSecrets(ctx, span, "webhook.Rotate", e, SealedSecrets{Primary: primary, Secondary: secondary})
+	})
+	if err != nil {
 		return "", err
 	}
 	return secret, nil

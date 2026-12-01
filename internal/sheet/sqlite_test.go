@@ -159,7 +159,7 @@ func TestSQLiteStore_CacheTTLRoundTripsInSeconds(t *testing.T) {
 	}{
 		{name: "90s", ttl: 90 * time.Second},
 		{name: "zero means the configured default", ttl: 0},
-		{name: "1s lower bound", ttl: time.Second},
+		{name: "30s lower bound", ttl: sheet.MinCacheTTL},
 		{name: "24h upper bound", ttl: 24 * time.Hour},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -602,5 +602,27 @@ func TestSQLiteStore_UpdateDoesNotResetGeneration(t *testing.T) {
 	}
 	if got.ContentDigest != "settled" {
 		t.Errorf("ContentDigest = %q, want %q: a metadata edit must not write back the digest it loaded", got.ContentDigest, "settled")
+	}
+}
+
+func TestSQLiteStore_TTLStoredBelowFloorReadsAsFloor(t *testing.T) {
+	f := newSQLiteFixture(t)
+	ctx := f.ctx()
+	sh, err := sheet.New(sheet.NewParams{OrgID: f.orgID, ProjectID: f.projectID, SpreadsheetID: f.spreadsheetID, Slug: "legacy", Visibility: sheet.VisibilityKey, CacheTTL: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.Save(ctx, sh); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if _, err := f.db.ExecContext(ctx, "UPDATE "+f.prefix+"sheets SET cache_ttl_secs = 5 WHERE id = ?", sh.ID.String()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.store.ByID(ctx, sh.ID)
+	if err != nil {
+		t.Fatalf("ByID: %v", err)
+	}
+	if got.CacheTTL != sheet.MinCacheTTL {
+		t.Fatalf("CacheTTL = %v, want the %v floor", got.CacheTTL, sheet.MinCacheTTL)
 	}
 }

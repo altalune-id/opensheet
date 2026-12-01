@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -14,7 +15,7 @@ import (
 func TestWelcomeGate_LocaleAndThemePass(t *testing.T) {
 	t.Parallel()
 	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
-	gate := handlers.WelcomeGate("", true)(next)
+	gate := handlers.WelcomeGate("", true, time.Time{})(next)
 	p := session.Principal{UserID: uuid.New(), Name: "Named"}
 	for _, tc := range []struct {
 		path string

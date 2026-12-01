@@ -47,6 +47,7 @@ templ Layout(d web.LayoutData) {
 					<div class="drawer-content flex min-h-dvh min-w-0 flex-col">
 						@shellNavbar(d)
 						<main id="main" tabindex="-1" class="w-full max-w-6xl flex-1 p-4 outline-none lg:px-8 lg:py-6">
+							@SupportBanner(d)
 							@Breadcrumb(d)
 							@pageNotices(d)
 							@d.Content
@@ -60,6 +61,7 @@ templ Layout(d web.LayoutData) {
 			} else {
 				@topNav(d)
 				<main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-6 outline-none md:py-10">
+					@SupportBanner(d)
 					@pageNotices(d)
 					@d.Content
 					if len(d.SupportedLocs) > 1 {
@@ -219,7 +221,7 @@ templ projectMenu(d web.LayoutData) {
 	} else {
 		if canCreateProject(d) {
 			<li class="menu-title flex h-8 justify-center px-3 py-0">{ d.Tr("common.project") }</li>
-			@menuLink(d.OrgPath("/projects/new"), "plus", d.Tr("nav.create_project"), false)
+			@newProjectMenuItem(d, d.Tr("nav.create_project"))
 		}
 	}
 }
@@ -244,7 +246,7 @@ templ orgMenu(d web.LayoutData) {
 		@orgLinks(d, o.Slug)
 	} else {
 		<li class="menu-title mt-1 flex h-8 justify-center px-3 py-0">{ d.Tr("common.workspace") }</li>
-		@menuLink(d.Href("/orgs/new"), "plus", d.Tr("nav.create_organization"), false)
+		@newOrgMenuItem(d, d.Tr("nav.create_organization"))
 	}
 }
 

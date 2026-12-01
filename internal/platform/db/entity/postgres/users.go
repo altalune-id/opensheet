@@ -21,6 +21,8 @@ type Users struct {
 	TipsSeen        postgres.ColumnString
 	LastProjectID   postgres.ColumnString
 	TermsAcceptedAt postgres.ColumnTimestampz
+	SuspendedAt     postgres.ColumnTimestampz
+	LastSignInAt    postgres.ColumnTimestampz
 	CreatedAt       postgres.ColumnTimestampz
 	UpdatedAt       postgres.ColumnTimestampz
 
@@ -47,9 +49,11 @@ func NewUsers(schema, tablePrefix string) *Users {
 		tipsSeen        = postgres.StringColumn("tips_seen")
 		lastProjectID   = postgres.StringColumn("last_project_id")
 		termsAcceptedAt = postgres.TimestampzColumn("terms_accepted_at")
+		suspendedAt     = postgres.TimestampzColumn("suspended_at")
+		lastSignInAt    = postgres.TimestampzColumn("last_sign_in_at")
 		createdAt       = postgres.TimestampzColumn("created_at")
 		updatedAt       = postgres.TimestampzColumn("updated_at")
-		all             = postgres.ColumnList{id, idpIssuer, idpSubject, email, name, avatarURL, passwordHash, isAdmin, locale, theme, colorMode, tipsSeen, lastProjectID, termsAcceptedAt, createdAt, updatedAt}
+		all             = postgres.ColumnList{id, idpIssuer, idpSubject, email, name, avatarURL, passwordHash, isAdmin, locale, theme, colorMode, tipsSeen, lastProjectID, termsAcceptedAt, suspendedAt, lastSignInAt, createdAt, updatedAt}
 	)
 	return &Users{
 		Table:           postgres.NewTable(schema, tablePrefix+"users", "users", all...),
@@ -67,6 +71,8 @@ func NewUsers(schema, tablePrefix string) *Users {
 		TipsSeen:        tipsSeen,
 		LastProjectID:   lastProjectID,
 		TermsAcceptedAt: termsAcceptedAt,
+		SuspendedAt:     suspendedAt,
+		LastSignInAt:    lastSignInAt,
 		CreatedAt:       createdAt,
 		UpdatedAt:       updatedAt,
 		AllColumns:      all,

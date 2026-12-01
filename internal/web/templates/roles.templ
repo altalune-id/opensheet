@@ -31,6 +31,7 @@ type RolesView struct {
 	Roles     []RoleRow
 	StaffOrg  bool
 	CanEdit   bool
+	CreateBlocked string
 	Error     string
 	ErrorCode string
 }
@@ -43,6 +44,9 @@ templ RolesPage(d web.LayoutData, v RolesView) {
 				<div role="note" class="alert alert-soft text-sm">{ d.Tr("roles.staff_org") }</div>
 			} else if !v.CanEdit {
 				<div role="note" class="alert alert-soft text-sm">{ d.Tr("roles.read_only") }</div>
+			}
+			if v.CanEdit && v.CreateBlocked != "" {
+				@limitNote("role-create-blocked", v.CreateBlocked)
 			}
 			if v.Error != "" {
 				@ErrorBanner(d, v.Error, v.ErrorCode)
@@ -102,7 +106,9 @@ templ RolesPage(d web.LayoutData, v RolesView) {
 }
 
 templ rolesActions(d web.LayoutData, v RolesView) {
-	if v.CanEdit {
+	if v.CanEdit && v.CreateBlocked != "" {
+		@limitBlockedButton(d.Tr("roles.new"), "plus", "role-create-blocked")
+	} else if v.CanEdit {
 		@AppButton(ButtonProps{Label: d.Tr("roles.new"), Icon: "plus", Href: d.Href("/orgs/" + v.OrgSlug + "/roles/new")})
 	}
 }

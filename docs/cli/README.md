@@ -20,12 +20,12 @@ is a procedure, not a contract: [`howto/cli-command.md`](../howto/cli-command.md
 
 R11: the CLI owns no verbs. What a command calls decides which credential it needs.
 
-| Reaches                                    | Commands                                                                                  | Credential                  |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------- | --------------------------- |
-| in-process services (`ServerBootFn`)       | `init`, `serve`, `migrate`, `scheduler`, `org`, `project`, `invite`, `auth login` (local) | local profile, or DB        |
-| control plane S2, Connect (`ClientBootFn`) | `todo`, `auth whoami`, `auth login --url` (its `Whoami`)                                  | profile token, or `--token` |
-| Othra, OAuth 2.0                           | `auth login --url` (RFC 8252 loopback), `auth logout` (RFC 7009), refreshes               | native public client, PKCE  |
-| nothing but `config.Load`                  | `version`, `healthz`, `completion`                                                        | none                        |
+| Reaches                                    | Commands                                                                                           | Credential                  |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------- | --------------------------- |
+| in-process services (`ServerBootFn`)       | `init`, `serve`, `migrate`, `scheduler`, `admin`, `org`, `project`, `invite`, `auth login` (local) | local profile, or DB        |
+| control plane S2, Connect (`ClientBootFn`) | `todo`, `auth whoami`, `auth login --url` (its `Whoami`)                                           | profile token, or `--token` |
+| Othra, OAuth 2.0                           | `auth login --url` (RFC 8252 loopback), `auth logout` (RFC 7009), refreshes                        | native public client, PKCE  |
+| nothing but `config.Load`                  | `version`, `healthz`, `completion`                                                                 | none                        |
 
 `org`, `project` and `invite` act as the local profile's principal and fail with exit `2` without
 one; they refuse `--url`, `--token` and `--token-file`. `todo` exists only when `published.Todo` is
@@ -37,7 +37,7 @@ Args, flags and what each command prints: [`commands`](commands.md).
 
 ```
 opensheet
-├─ Runtime   init · serve · migrate {up,status,down-to} · scheduler {list,run}
+├─ Runtime   init · serve · migrate {up,status,down-to} · scheduler {list,run} · admin limits {list,set,unset}
 ├─ Auth      auth {login,logout,whoami}
 ├─ Tenancy   org {list,create} · project {list,create} · invite {list,send,revoke}
 ├─ Domain    todo {list,add,toggle,delete}    control plane S2, only with published.Todo
@@ -49,7 +49,8 @@ Global flags, and how a token or a URL is resolved: [`resolution`](resolution.md
 ## Exit codes
 
 Source of truth: `internal/cli/exit.go`. `ExitCodeFor` maps the response's
-`apperror.AppError.GRPCCode()`; anything that is not an `AppError` returns `1`.
+`apperror.AppError.GRPCCode()`; a limit refusal (`LIM001`) maps first, and anything that is not an
+`AppError` returns `1`.
 
 | Code | gRPC code            | Meaning                                           |
 | ---- | -------------------- | ------------------------------------------------- |
@@ -61,6 +62,8 @@ Source of truth: `internal/cli/exit.go`. `ExitCodeFor` maps the response's
 | `5`  | `NotFound`           | not found                                         |
 | `6`  | `AlreadyExists`      | conflict — already exists, or replayed key        |
 | `7`  | `FailedPrecondition` | onboarding required, stale version, draining      |
+| `8`  | `FailedPrecondition` | limit reached (`LIM001`)                          |
+| `9`  | `ResourceExhausted`  | rate limited (`RTL001`) or Google's limit         |
 
 `ExitUsage = 64` is declared but nothing returns it. A bad flag, a missing required flag or a
 mutually-exclusive pair exits `1` like any other error.

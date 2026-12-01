@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"altalune.id/opensheet/internal/i18n"
 	"altalune.id/opensheet/internal/platform/capabilities"
@@ -99,6 +100,14 @@ type LayoutData struct {
 	ThemeAttr string
 	// CanManageMembers shows the Invites and Roles entries; set from the bound principal's members:write.
 	CanManageMembers bool
+	// Support is the staff member's open support visit; nil outside one.
+	Support *SupportBanner
+	// OrgCreateBlocked is the limit message every new-organization control shows; empty while the user may create one.
+	OrgCreateBlocked string
+	// OrgCreateHidden hides every new-organization control: the user reached an org-creation limit of one.
+	OrgCreateHidden bool
+	// ProjectCreateBlocked is the limit message every new-project menu entry shows; empty while the active org may create one.
+	ProjectCreateBlocked string
 	// RequestID is echoed on every user-visible error so a report can be matched to a log line.
 	RequestID string
 	// SECURITY: every <script> the layout renders must carry this, or the browser refuses to run it.
@@ -270,4 +279,12 @@ func WithDialogs(d LayoutData, c templ.Component) LayoutData {
 func WithContent(d LayoutData, c templ.Component) LayoutData {
 	d.Content = c
 	return d
+}
+
+// SupportBanner is what the chrome shows during a support visit.
+type SupportBanner struct {
+	OrgName string
+	OrgSlug string
+	Reason  string
+	Until   time.Time
 }

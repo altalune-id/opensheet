@@ -43,6 +43,8 @@ type Deps struct {
 	I18n     *i18n.Bundle
 	Authz    *authz.Resolver
 	Roles    RoleLister
+	// TermsUpdatedAt is the served terms' date; an older acceptance is asked again. Zero asks for first acceptance only.
+	TermsUpdatedAt time.Time
 
 	// SECURITY: secret is the resolved (decoded) http.stateSecret; unexported so only [NewDeps] can install one, and never re-derived from Cfg.
 	secret []byte
@@ -124,6 +126,7 @@ func (d Deps) layout(r *http.Request, title string, nav web.ActiveNav, pinnedOrg
 	base.ActiveNav = nav
 	ctx := r.Context()
 	p := *base.Principal
+	d.takeNotice(r, &base)
 	if d.Orgs == nil {
 		return base
 	}
@@ -133,6 +136,12 @@ func (d Deps) layout(r *http.Request, title string, nav web.ActiveNav, pinnedOrg
 		d.LogErr("layout: list orgs", err)
 	}
 	base.ActiveOrg, base.OtherOrgs = splitOrgs(orgs, cmp.Or(pinnedOrg, p.ActiveOrgID))
+	d.applySupport(ctx, &base, p, pinnedOrg)
+	if d.Caps.OrgCreation {
+		createErr := d.Orgs.CreateAllowed(ctx, p.UserID)
+		base.OrgCreateHidden = orgCreateQuiet(createErr)
+		base.OrgCreateBlocked, _ = d.limitBlocked(r, createErr, "layout: org create allowed")
+	}
 	if base.ActiveOrg == nil {
 		return base
 	}
@@ -154,6 +163,9 @@ func (d Deps) layout(r *http.Request, title string, nav web.ActiveNav, pinnedOrg
 		d.LogErr("layout: list projects", pErr)
 	}
 	base.ActiveProject, base.OtherProjects = splitProjects(projects, cmp.Or(pinnedProject, p.ActiveProjectID))
+	if authz.Can(tctx, authz.ProjectsWrite) == nil {
+		base.ProjectCreateBlocked, _ = d.limitBlocked(r, d.Projects.CreateAllowed(tctx, orgID), "layout: project create allowed")
+	}
 	return base
 }
 
@@ -365,14 +377,21 @@ func ErrorRef(errs ...error) string {
 	return ""
 }
 
-// OrgScopeFor resolves the org named by slug and returns a context scoped to it, refusing callers who are not members. SECURITY: the handler, not RLS, picks the org, so membership is verified here and a non-member gets the same 404 as a bad slug.
+// OrgScopeFor resolves the org named by slug and returns a context scoped to it, refusing callers who are not members unless staff on a live support visit. SECURITY: the handler, not RLS, picks the org, so membership is verified here and a non-member gets the same 404 as a bad slug.
 func (d Deps) OrgScopeFor(w http.ResponseWriter, r *http.Request, p session.Principal, slug string) (*org.Org, *http.Request, bool) {
 	o, err := d.Orgs.BySlug(r.Context(), slug)
 	if err != nil {
 		d.ErrorPage(w, r, http.StatusNotFound, "Organization not found", "", err)
 		return nil, nil, false
 	}
-	scoped, err := d.bind(r, p, tenant.Context{OrgID: o.ID, UserID: p.UserID})
+	tc := tenant.Context{OrgID: o.ID, UserID: p.UserID}
+	if p.Support != nil && p.Support.OrgID == o.ID && !d.isMember(r, p, o) {
+		if !d.admitSupport(w, r, p, o) {
+			return nil, nil, false
+		}
+		tc.ReadOnly = true
+	}
+	scoped, err := d.bind(r, p, tc)
 	if err != nil {
 		d.bindFailed(w, r, err)
 		return nil, nil, false
@@ -380,8 +399,22 @@ func (d Deps) OrgScopeFor(w http.ResponseWriter, r *http.Request, p session.Prin
 	return o, scoped, true
 }
 
-// LoadSession reads the sid cookie, verifies its HMAC, and loads the Principal from the store.
+// LoadSession reads the sid cookie, verifies its HMAC, and loads the Principal from the store. SECURITY: a suspended user, or a write during a support visit, loads as signed out.
 func (d Deps) LoadSession(r *http.Request) (session.Principal, string, bool) {
+	p, sid, ok := d.loadSession(r)
+	if !ok || p.UserID == uuid.Nil || d.Users == nil {
+		return p, sid, ok
+	}
+	if err := d.Users.RequireActive(r.Context(), p.UserID); err != nil && !user.IsNotFoundError(err) {
+		return session.Principal{}, "", false
+	}
+	if InSupportVisit(p) && !readMethod(r) && !supportWriteAllowed(r) {
+		return session.Principal{}, "", false
+	}
+	return p, sid, true
+}
+
+func (d Deps) loadSession(r *http.Request) (session.Principal, string, bool) {
 	c, err := r.Cookie(web.SessionCookieName)
 	if err != nil {
 		return session.Principal{}, "", false
@@ -416,6 +449,21 @@ func (d Deps) WriteSession(w http.ResponseWriter, r *http.Request, p session.Pri
 	return nil
 }
 
+func (d Deps) takeNotice(r *http.Request, base *web.LayoutData) {
+	if base.Principal == nil || base.Principal.Notice == "" {
+		return
+	}
+	base.Flash = &web.FlashMessage{Kind: web.FlashWarn, Message: base.Principal.Notice}
+	p, sid, ok := d.LoadSession(r)
+	if !ok {
+		return
+	}
+	p.Notice = ""
+	if err := d.UpdateSession(r, sid, p); err != nil {
+		d.LogErr("layout: clear notice", err)
+	}
+}
+
 // UpdateSession re-saves the Principal under the existing sid, preserving the cookie.
 func (d Deps) UpdateSession(r *http.Request, sid string, p session.Principal) error {
 	return d.Sessions.Save(r.Context(), sid, p, time.Now().Add(web.SessionTTL))
@@ -423,7 +471,7 @@ func (d Deps) UpdateSession(r *http.Request, sid string, p session.Principal) er
 
 // ClearSession deletes the store row + expires the cookie.
 func (d Deps) ClearSession(w http.ResponseWriter, r *http.Request) {
-	if _, sid, ok := d.LoadSession(r); ok {
+	if _, sid, ok := d.loadSession(r); ok {
 		_ = d.Sessions.Delete(r.Context(), sid)
 	}
 	web.ClearCookie(w, web.SessionCookieName, d.Cfg.HTTP.BasePath, d.SecureCookie(r))

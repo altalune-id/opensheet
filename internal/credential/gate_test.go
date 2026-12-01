@@ -144,3 +144,18 @@ func TestCredentialLookups_WorkBeforeBind(t *testing.T) {
 		}
 	}
 }
+
+func TestCredential_AdminDeletesOthersOAuth(t *testing.T) {
+	store := fakes.NewCredential()
+	svc, _ := newSvc(t, store, testSealer(t))
+	_, tc := tenantCtx(t)
+	c, err := credential.New(uuid.Nil, tc.OrgID, tc.ProjectID, uuid.New(), "Google", credential.KindGoogleOAuth, "a@example.com", []byte("sealed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.Seed(c)
+
+	if err := svc.Delete(asRole(tc, uuid.New(), "admin"), c.ID); err != nil {
+		t.Fatalf("admin deletes another member's Google account: %v", err)
+	}
+}

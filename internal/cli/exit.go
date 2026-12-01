@@ -18,6 +18,8 @@ const (
 	ExitNotFound           = 5
 	ExitAlreadyExists      = 6
 	ExitOnboardingRequired = 7
+	ExitLimitReached       = 8
+	ExitRateLimited        = 9
 	ExitUsage              = 64
 )
 
@@ -30,6 +32,7 @@ var exitCodesByGRPC = map[codes.Code]int{
 	codes.NotFound:           ExitNotFound,
 	codes.AlreadyExists:      ExitAlreadyExists,
 	codes.FailedPrecondition: ExitOnboardingRequired,
+	codes.ResourceExhausted:  ExitRateLimited,
 }
 
 // ExitCodeFor maps err to a stable exit code; unknown errors return 1.
@@ -40,6 +43,9 @@ func ExitCodeFor(err error) int {
 	ae, ok := apperror.AsAppError(err)
 	if !ok {
 		return ExitGeneral
+	}
+	if ae.Code() == apperror.CodeLimitReached {
+		return ExitLimitReached
 	}
 	if code, has := exitCodesByGRPC[ae.GRPCCode()]; has {
 		return code

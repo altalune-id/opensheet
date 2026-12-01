@@ -7,6 +7,7 @@ type OrgNewView struct {
 	Name  string
 	Error string
 	ErrorCode string
+	Blocked   bool
 }
 
 templ OrgNewPage(d web.LayoutData, v OrgNewView) {
@@ -26,7 +27,7 @@ templ OrgNewPage(d web.LayoutData, v OrgNewView) {
 					<input name="slug" type="text" value={ v.Slug } placeholder={ d.Tr("org_new.slug_placeholder") } pattern="[a-z0-9-]+" dir="ltr" class={ InputClass() + " font-mono" } { InputAttrs(FieldProps{ID: "org-slug", Help: d.Tr("common.slug_hint")})... }/>
 				}
 				<div class="card-actions items-center gap-2 pt-2">
-					@AppButton(ButtonProps{Type: "submit", Label: d.Tr("nav.create_organization")})
+					@AppButton(ButtonProps{Type: "submit", Label: d.Tr("nav.create_organization"), Disabled: v.Blocked, Attrs: limitBlockedAttrs(v.Blocked)})
 					@AppButton(ButtonProps{Kind: ButtonGhost, Label: d.Tr("common.cancel"), Href: d.Href("/")})
 				</div>
 			</div>

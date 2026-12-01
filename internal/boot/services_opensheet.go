@@ -12,11 +12,14 @@ import (
 	"altalune.id/opensheet/gworkspace"
 	"altalune.id/opensheet/gworkspace/gsheet"
 	"altalune.id/opensheet/internal/credential"
+	"altalune.id/opensheet/internal/limits"
 	"altalune.id/opensheet/internal/platform"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/platform/capabilities"
 	"altalune.id/opensheet/internal/platform/config"
 	"altalune.id/opensheet/internal/platform/sealer"
+	"altalune.id/opensheet/internal/platform/tenant"
 	"altalune.id/opensheet/internal/sheet"
 	"altalune.id/opensheet/internal/spreadsheet"
 	"altalune.id/opensheet/internal/web"
@@ -43,7 +46,7 @@ type opensheetServices struct {
 	Authz *authz.Resolver
 }
 
-func buildOpensheetServices(cfg *config.Config, k *platform.Kernel, caps capabilities.Capabilities, resolver *authz.Resolver) (opensheetServices, error) {
+func buildOpensheetServices(cfg *config.Config, k *platform.Kernel, caps capabilities.Capabilities, resolver *authz.Resolver, lim *limits.Service, audited audit.Recording) (opensheetServices, error) {
 	pool := k.Pool
 	pgConn := k.PgConn
 	log := k.Log
@@ -55,6 +58,7 @@ func buildOpensheetServices(cfg *config.Config, k *platform.Kernel, caps capabil
 	sheetRows := sheet.NewRowStore(cfg.DB, pool, pgConn)
 	sheetUnits := sheet.NewUnitOfWork(cfg.DB, pool, pgConn)
 	sheetAttempts := sheet.NewIdempotencyStore(cfg.DB, pgConn)
+	uow := tenant.NewUnitOfWork(cfg.DB, pool, pgConn)
 
 	snaps, err := buildSnapshotStore(cfg, k)
 	if err != nil {
@@ -64,7 +68,7 @@ func buildOpensheetServices(cfg *config.Config, k *platform.Kernel, caps capabil
 	clients := gsheetFactory(cfg)
 	writers := gsheetWriterFactory(cfg)
 	connector, oauthCfg := buildGoogleConnector(cfg, log)
-	var credOpts []credential.ServiceOption
+	credOpts := []credential.ServiceOption{credential.WithAudit(audited), credential.WithLimits(lim, uow), credential.WithGoogleBudget(newThrottle(cfg, k))}
 	if oauthCfg != nil {
 		credOpts = append(credOpts, credential.WithGoogleOAuth(oauthCfg))
 	}
@@ -74,7 +78,8 @@ func buildOpensheetServices(cfg *config.Config, k *platform.Kernel, caps capabil
 	credentials := credential.NewService(credentialStore, log, reporter.Unexpected, credSealer, credOpts...)
 	spreadsheets := spreadsheet.NewService(spreadsheetStore, log, reporter.Unexpected,
 		tokensForSpreadsheetRead{svc: credentials}, clients,
-		tokensForSpreadsheetWrite{svc: credentials}, writers)
+		tokensForSpreadsheetWrite{svc: credentials}, writers, spreadsheet.WithBindGuard(credentials),
+		spreadsheet.WithUnitOfWork(uow), spreadsheet.WithLimits(lim), spreadsheet.WithAudit(audited))
 	publishWorkflow := sheet.NewPublishWorkflow(
 		spreadsheetsForSheet{svc: spreadsheets},
 		tokensForSheetRead{svc: credentials},
@@ -84,7 +89,7 @@ func buildOpensheetServices(cfg *config.Config, k *platform.Kernel, caps capabil
 		reporter.Unexpected,
 	)
 	sheets := sheet.NewService(sheetStore, log, reporter.Unexpected, sheetCaps, snaps, sheetAttempts, publishWorkflow,
-		sheet.WithQueue(k.Queue))
+		sheet.WithQueue(k.Queue), sheet.WithLimits(lim, uow), sheet.WithAudit(audited))
 	provision := spreadsheet.NewProvisionWorkflow(spreadsheets, writers, tokensForSpreadsheetWrite{svc: credentials},
 		sheetsForProvision{svc: sheets}, log, reporter.Unexpected)
 
@@ -134,6 +139,8 @@ func buildOpensheetServices(cfg *config.Config, k *platform.Kernel, caps capabil
 		nil,
 		log,
 		reporter.Unexpected,
+		credential.WithConnectLimits(lim, uow),
+		credential.WithConnectAudit(audited),
 	)
 
 	s := opensheetServices{

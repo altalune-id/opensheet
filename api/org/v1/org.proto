@@ -11,7 +11,7 @@ service MemberService {
   rpc ListMembers(ListMembersRequest) returns (ListMembersResponse) {
     option (mcp.v1.tool) = {
       name: "member_list"
-      description: "List the members of the calling credential's organization, with each member's name, email and role. Needs the organization-level members:read scope."
+      description: "List the members of the calling credential's organization, with each member's name, email and role. Pass org (slug or id) when you belong to more than one organization. Needs the organization-level members:read scope."
     };
   }
 }
@@ -29,7 +29,10 @@ message Member {
   repeated string project_ids = 7;
 }
 
-message ListMembersRequest {}
+message ListMembersRequest {
+  // Org is the organization slug or id, needed when the caller belongs to more than one
+  string org = 1;
+}
 
 message ListMembersResponse {
   repeated Member members = 1;

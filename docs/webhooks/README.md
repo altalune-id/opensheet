@@ -12,7 +12,7 @@ envelope, the headers and the signature hold for every tenant endpoint. Adding a
 | Scope         | one project; the console under `/orgs/{org}/projects/{project}/webhooks`                                     |
 | URL           | checked at create/update: `https://` only, ≤ 2048 bytes, no userinfo, a host                                 |
 | Dial          | delivery connects only to public addresses; a private target is accepted at create, then fails each delivery |
-| Limit         | 10 per project (`webhook.MaxEndpointsPerProject`, `WHK004`)                                                  |
+| Limit         | `project.webhooks` (`LIM001`), under a hard ceiling of 10 that bounds fan-out (`WHK004`)                     |
 | Subscriptions | at least one subscribable type, no duplicates                                                                |
 | Inactive      | receives nothing new; queued deliveries retry, then fail                                                     |
 | Secret        | `whsec_` + 43 base64url chars (32 random bytes); shown once, at create/rotate                                |
