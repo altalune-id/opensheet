@@ -320,6 +320,30 @@ func (d Deps) ErrorPage(w http.ResponseWriter, r *http.Request, status int, titl
 	d.renderError(w, r, templates.ErrorView{Status: status, Title: title, Message: msg, Code: ErrorRef(cause...)})
 }
 
+// NotFound renders the branded page for a console path no route claims; it reads the same for a missing and a forbidden resource.
+func (d Deps) NotFound(w http.ResponseWriter, r *http.Request) {
+	base := d.errorBase(r, "")
+	base.Title = base.Tr("error.not_found.title")
+	view := templates.ErrorView{
+		Status: http.StatusNotFound, Title: base.Title, Message: base.Tr("error.not_found.body"),
+		BackLabel: base.Tr("login.title"), BackHref: base.Href("/login"),
+		NotFound: true,
+	}
+	if base.Principal != nil {
+		view.BackLabel, view.BackHref = base.Tr("error.not_found.projects"), base.Href("/")
+	}
+	if about := d.Cfg.Brand.MarketingURL; about != "" && base.Principal == nil {
+		view.AboutLabel, view.AboutHref = base.Tr("error.not_found.about", "App", base.BrandName), about
+	}
+	w.Header().Set("X-Robots-Tag", "noindex")
+	w.Header().Set("Cache-Control", "no-store")
+	if web.IsHTMXRequest(r) {
+		RenderStatus(w, r, http.StatusNotFound, templates.ErrorFragment(base, view))
+		return
+	}
+	RenderStatus(w, r, http.StatusNotFound, templates.ErrorLayout(base, view))
+}
+
 func (d Deps) renderError(w http.ResponseWriter, r *http.Request, view templates.ErrorView) {
 	status := view.Status
 	base := d.errorBase(r, view.Title)
