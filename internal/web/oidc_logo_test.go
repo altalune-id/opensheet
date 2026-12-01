@@ -5,13 +5,13 @@ import (
 	"testing"
 )
 
-func TestOIDCButtonLogoURL_FallsBackToTheBrandIcon(t *testing.T) {
+func TestOIDCButtonLogoURL_FallsBackToTheSSOTile(t *testing.T) {
 	d := LayoutData{BasePath: "/app"}
 	got := d.OIDCButtonLogoURL()
-	if !strings.HasPrefix(got, "/app/static/favicon-32x32.png?v=") {
-		t.Errorf("fallback = %q, want the embedded brand icon", got)
+	if !strings.HasPrefix(got, "/app/static/othra-mark-tile.svg?v=") {
+		t.Errorf("fallback = %q, want the bundled SSO tile", got)
 	}
-	if _, err := staticFS.ReadFile("static/favicon-32x32.png"); err != nil {
+	if _, err := staticFS.ReadFile("static/othra-mark-tile.svg"); err != nil {
 		t.Errorf("fallback icon is not embedded: %v", err)
 	}
 	d.Caps.OIDCButtonLogoURL = " https://idp.example/logo.png "

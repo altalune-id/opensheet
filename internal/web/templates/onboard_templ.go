@@ -196,7 +196,7 @@ func OnboardPage(d web.LayoutData, v OnboardView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		} else if v.OIDCAuth {
-			templ_7745c5c3_Err = ssoButton(d.Href("/onboard/oidc")+onboardTokenQuery(v.SetupToken), d.OIDCButtonLogoURL(), d.OIDCButtonLabel(d.Tr("onboard.oidc_button"))).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = ssoButton(d.Href("/onboard/oidc")+onboardTokenQuery(v.SetupToken), d.OIDCButtonLogoURL(), d.OIDCButtonLabel(d.Tr("onboard.oidc_button")), "").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
