@@ -15,6 +15,7 @@ Jobs run in-process, registered as one `Worker` on the same `Supervisor` as the 
 | ------------------------- | ------ | --------------------- | --------- |
 | `todo-autocomplete-stale` | tenant | cron `0 */6 * * *`    | yes       |
 | `session-sweep`           | system | every 1h (±5m jitter) | yes       |
+| `sheet-snapshot-sweep`    | tenant | every 1h (±5m jitter) | yes       |
 
 Scale replicas freely. Do not designate a "scheduler replica" for correctness; leader election is
 per tick, via `pg_try_advisory_lock` on the writer handle — no migration, no lock table. Under

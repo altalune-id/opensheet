@@ -130,3 +130,43 @@ func TestPostgres_SnapshotStore_DeletingTheSheetCascades(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, ok, "deleting the sheet must cascade to its snapshots")
 }
+
+func TestPostgres_SnapshotStore_SweepExpiredBatchesWithinTheTenant(t *testing.T) {
+	f := newPgFixture(t)
+	ctxA, ctxB := f.a.ctx(t), f.b.ctx(t)
+	snaps := sheet.WithSnapshotSweepBatchForTest(f.snapshots, 2)
+	now := time.Now().UTC()
+
+	put := func(ctx context.Context, tree orgTree, ttl time.Duration) sheet.SnapshotKey {
+		t.Helper()
+		k := sheet.SnapshotKey{SheetID: uuid.Must(uuid.NewV7()), Tab: "Q1"}
+		pgSeedSheetRow(t, f, tree, k.SheetID)
+		require.NoError(t, snaps.Put(ctx, k, sheet.Snapshot{ETag: "e", FetchedAt: now, Payload: []byte("[]")}, ttl))
+		return k
+	}
+	var expiredA []sheet.SnapshotKey
+	for range 5 {
+		expiredA = append(expiredA, put(ctxA, f.a, -48*time.Hour))
+	}
+	liveA := put(ctxA, f.a, time.Hour)
+	expiredB := put(ctxB, f.b, -48*time.Hour)
+
+	n, err := snaps.SweepExpired(ctxA, now.Add(-24*time.Hour))
+	require.NoError(t, err)
+	assert.EqualValues(t, 5, n, "every expired row goes, across batches of 2")
+
+	for _, k := range expiredA {
+		_, ok, err := snaps.Get(ctxA, k)
+		require.NoError(t, err)
+		assert.False(t, ok)
+	}
+	_, ok, err := snaps.Get(ctxA, liveA)
+	require.NoError(t, err)
+	assert.True(t, ok, "a live snapshot must survive the sweep")
+	_, ok, err = snaps.Get(ctxB, expiredB)
+	require.NoError(t, err)
+	assert.True(t, ok, "org A's sweep must not delete org B's snapshot")
+
+	_, err = snaps.SweepExpired(t.Context(), now)
+	assert.True(t, tenant.IsMissingError(err), "SweepExpired want MissingError, got %T: %v", err, err)
+}

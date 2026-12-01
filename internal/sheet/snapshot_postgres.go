@@ -15,16 +15,20 @@ import (
 	"altalune.id/opensheet/internal/platform/tenant"
 )
 
+const snapshotSweepBatch = 1000
+
 type postgresSnapshotStore struct {
 	pgTxn
 
-	table *pgent.SheetSnapshots
+	table      *pgent.SheetSnapshots
+	sweepBatch int64
 }
 
 func newPostgresSnapshotStore(pc *tenant.PgConn, schema, tablePrefix string) *postgresSnapshotStore {
 	return &postgresSnapshotStore{
-		pgTxn: pgTxn{pc: pc},
-		table: pgent.NewSheetSnapshots(schema, tablePrefix),
+		pgTxn:      pgTxn{pc: pc},
+		table:      pgent.NewSheetSnapshots(schema, tablePrefix),
+		sweepBatch: snapshotSweepBatch,
 	}
 }
 
@@ -108,4 +112,49 @@ func (s *postgresSnapshotStore) PurgeSheet(ctx context.Context, sheetID uuid.UUI
 		return s.endTx(tx, owned, fmt.Errorf("sheet.snapshot.postgres.PurgeSheet: %w", execErr))
 	}
 	return s.endTx(tx, owned, nil)
+}
+
+func (s *postgresSnapshotStore) SweepExpired(ctx context.Context, before time.Time) (int64, error) {
+	tc, err := tenant.From(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for {
+		n, err := s.sweepOneBatch(ctx, tc.OrgID, before)
+		total += n
+		if err != nil || n < s.sweepBatch {
+			return total, err
+		}
+	}
+}
+
+func (s *postgresSnapshotStore) sweepOneBatch(ctx context.Context, orgID uuid.UUID, before time.Time) (int64, error) {
+	tx, owned, err := s.txAcquire(ctx)
+	if err != nil {
+		return 0, err
+	}
+	cutoff := postgres.TimestampzT(before.UTC())
+	batch := postgres.SELECT(s.table.SheetID, s.table.Tab).
+		FROM(s.table).
+		WHERE(s.table.OrgID.EQ(postgres.UUID(orgID)).
+			AND(s.table.ExpiresAt.LT(cutoff))).
+		LIMIT(s.sweepBatch)
+	stmt := s.table.DELETE().WHERE(
+		s.table.OrgID.EQ(postgres.UUID(orgID)).
+			AND(s.table.ExpiresAt.LT(cutoff)).
+			AND(postgres.WRAP(s.table.SheetID, s.table.Tab).IN(batch)),
+	)
+	res, execErr := stmt.ExecContext(ctx, tx)
+	if execErr != nil {
+		return 0, s.endTx(tx, owned, fmt.Errorf("sheet.snapshot.postgres.SweepExpired: %w", execErr))
+	}
+	n, raErr := res.RowsAffected()
+	if raErr != nil {
+		return 0, s.endTx(tx, owned, fmt.Errorf("sheet.snapshot.postgres.SweepExpired: rows affected: %w", raErr))
+	}
+	if cErr := s.endTx(tx, owned, nil); cErr != nil {
+		return 0, cErr
+	}
+	return n, nil
 }

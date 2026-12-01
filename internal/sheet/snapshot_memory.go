@@ -84,6 +84,21 @@ func (m *memorySnapshotStore) PurgeSheet(_ context.Context, sheetID uuid.UUID) e
 	return nil
 }
 
+// NOTE: this driver holds no org_id, so a ScopeTenant sweep clears every tenant's expired entries and reports the global count.
+func (m *memorySnapshotStore) SweepExpired(_ context.Context, before time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	var n int64
+	for k, el := range m.entries {
+		if memoryEntryOf(el).snap.ExpiresAt.Before(before) {
+			m.dropLocked(k)
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (m *memorySnapshotStore) dropSheet(sheetID uuid.UUID, keepETag string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

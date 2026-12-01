@@ -128,6 +128,33 @@ func runSnapshotConformance(t *testing.T, newStore func(*testing.T) sheet.Snapsh
 		}
 	})
 
+	t.Run("SweepExpired deletes only snapshots that expired before the cutoff", func(t *testing.T) {
+		s := newStore(t)
+		ctx := scoped(t.Context())
+		now := time.Now().UTC()
+		old, recent, live := newKey("Q1"), newKey("Q1"), newKey("Q1")
+		for k, ttl := range map[sheet.SnapshotKey]time.Duration{old: -2 * time.Hour, recent: -time.Minute, live: time.Minute} {
+			if err := s.Put(ctx, k, sheet.Snapshot{ETag: "e", FetchedAt: now, Payload: []byte("[]")}, ttl); err != nil {
+				t.Fatalf("Put: %v", err)
+			}
+		}
+		n, err := s.SweepExpired(ctx, now.Add(-time.Hour))
+		if err != nil {
+			t.Fatalf("SweepExpired: %v", err)
+		}
+		if n < 1 {
+			t.Errorf("SweepExpired = %d, want at least the one expired before the cutoff", n)
+		}
+		if _, ok, _ := s.Get(ctx, old); ok {
+			t.Error("snapshot expired before the cutoff survived the sweep")
+		}
+		for _, k := range []sheet.SnapshotKey{recent, live} {
+			if _, ok, _ := s.Get(ctx, k); !ok {
+				t.Error("snapshot expired after the cutoff was swept")
+			}
+		}
+	})
+
 	t.Run("PurgeSheet on an absent sheet is not an error", func(t *testing.T) {
 		if err := newStore(t).PurgeSheet(scoped(t.Context()), uuid.Must(uuid.NewV7())); err != nil {
 			t.Fatalf("PurgeSheet: %v", err)

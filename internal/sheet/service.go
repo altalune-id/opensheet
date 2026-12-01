@@ -383,6 +383,26 @@ func (s *Service) SweepWriteAttempts(ctx context.Context) (int, error) {
 	return n, nil
 }
 
+// SweepSnapshots deletes the caller tenant's snapshots that expired more than SnapshotGrace ago and reports how many went.
+func (s *Service) SweepSnapshots(ctx context.Context) (int64, error) {
+	ctx, span := tracer.Start(ctx, "sheet.SweepSnapshots")
+	defer span.End()
+
+	tc, err := tenant.From(ctx)
+	if err != nil {
+		return 0, err
+	}
+	span.SetAttributes(attribute.String("org_id", tc.OrgID.String()))
+
+	n, err := s.snaps.SweepExpired(ctx, time.Now().UTC().Add(-SnapshotGrace))
+	if err != nil {
+		span.RecordError(err)
+		return 0, s.unexpected(ctx, "sheet.SweepSnapshots: sweep expired", err, "org_id", tc.OrgID)
+	}
+	span.SetAttributes(attribute.Int64("sheet.snapshots_swept", n))
+	return n, nil
+}
+
 func (s *Service) gatePublic(vis Visibility, slug string) error {
 	if vis != VisibilityPublic {
 		return nil

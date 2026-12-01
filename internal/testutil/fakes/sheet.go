@@ -178,6 +178,19 @@ func (f *SheetSnapshots) PurgeSheet(_ context.Context, sheetID uuid.UUID) error 
 	return nil
 }
 
+func (f *SheetSnapshots) SweepExpired(_ context.Context, before time.Time) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var n int64
+	for k, s := range f.data {
+		if s.ExpiresAt.Before(before) {
+			delete(f.data, k)
+			n++
+		}
+	}
+	return n, nil
+}
+
 // SheetSources is an in-memory sheet.Sources.
 type SheetSources struct {
 	mu    sync.Mutex
