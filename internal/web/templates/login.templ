@@ -1,6 +1,10 @@
 package templates
 
-import "altalune.id/opensheet/internal/web"
+import (
+	"strings"
+
+	"altalune.id/opensheet/internal/web"
+)
 
 type LoginView struct {
 	Error      string
@@ -26,13 +30,13 @@ templ LoginPage(d web.LayoutData, v LoginView) {
 		if d.Caps.ExternalIdentity && !v.AdminForce {
 			if v.LastEmail != "" {
 				<div class="flex flex-col gap-3">
-					@ssoButton(d.Href("/login/oidc?return_to="+v.ReturnTo), d.OIDCButtonLogoURL(), d.Tr("login.continue_as")+" "+v.LastEmail)
+					@ssoButton(d.Href("/login/oidc?return_to="+v.ReturnTo), d.OIDCButtonLogoURL(), d.Tr("login.continue_as"), v.LastEmail)
 					<p class="text-center text-sm">
 						<a class="link link-hover text-base-content/70" href={ templ.SafeURL(d.Href("/login/oidc?switch=1&return_to=" + v.ReturnTo)) }>{ d.Tr("login.switch_account") }</a>
 					</p>
 				</div>
 			} else {
-				@ssoButton(d.Href("/login/oidc?return_to="+v.ReturnTo), d.OIDCButtonLogoURL(), d.OIDCButtonLabel(d.Tr("login.oidc_button")))
+				@ssoButton(d.Href("/login/oidc?return_to="+v.ReturnTo), d.OIDCButtonLogoURL(), d.OIDCButtonLabel(d.Tr("login.oidc_button")), "")
 			}
 			if v.LocalAuth {
 				<p class="text-center">
@@ -94,10 +98,15 @@ templ linkSentence(d web.LayoutData, key, href, label, class string, newTab bool
 }
 
 // ssoButton renders the upstream sign-in link with its logo; the label wraps instead of clipping a long email.
-templ ssoButton(href, logo, label string) {
-	<a class="btn btn-outline h-auto min-h-12 w-full justify-start gap-3 bg-base-100 py-2 text-start font-medium" title={ label } href={ templ.SafeURL(href) }>
+templ ssoButton(href, logo, label, email string) {
+	<a class="btn btn-outline h-auto min-h-12 w-full justify-start gap-3 bg-base-100 py-2 text-start font-medium focus-visible:outline-primary" title={ strings.TrimSpace(label + " " + email) } href={ templ.SafeURL(href) }>
 		<img class="size-6 shrink-0" src={ logo } alt="" aria-hidden="true" width="24" height="24"/>
-		<span class="min-w-0 flex-1 break-words">{ label }</span>
+		<span class="min-w-0 flex-1 break-words">
+			{ label }
+			if email != "" {
+				<bdi>{ email }</bdi>
+			}
+		</span>
 		<span class="shrink-0 opacity-70 rtl:rotate-180" aria-hidden="true">→</span>
 	</a>
 }

@@ -60,7 +60,7 @@ templ OnboardPage(d web.LayoutData, v OnboardView) {
 						<button type="submit" class="btn btn-primary w-full lg:btn-sm">{ d.Tr("onboard.submit") }</button>
 					</form>
 				} else if v.OIDCAuth {
-					@ssoButton(d.Href("/onboard/oidc")+onboardTokenQuery(v.SetupToken), d.OIDCButtonLogoURL(), d.OIDCButtonLabel(d.Tr("onboard.oidc_button")))
+					@ssoButton(d.Href("/onboard/oidc")+onboardTokenQuery(v.SetupToken), d.OIDCButtonLogoURL(), d.OIDCButtonLabel(d.Tr("onboard.oidc_button")), "")
 					<p class="mt-2 text-center text-xs text-base-content/70">{ d.Tr("onboard.oidc_hint") }</p>
 				}
 				if v.LocalAuth && !v.OIDCFinalize {
