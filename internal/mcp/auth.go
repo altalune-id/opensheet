@@ -87,6 +87,12 @@ func TranslateError(err error) error {
 	if authn.IsUnauthorizedError(err) {
 		return appError(apperror.CodeUnauthenticated, unauthorizedMessage, codes.Unauthenticated, err)
 	}
+	if _, ok := apperror.AsAppError(err); ok {
+		return err
+	}
+	if ae, ok := apperror.Deadline(err); ok {
+		return ae
+	}
 	if invalid, ok := errors.AsType[*rootmcp.InvalidArgumentsError](err); ok {
 		return appError(apperror.CodeValidation, "invalid tool arguments: "+invalid.Reason, codes.InvalidArgument, err)
 	}

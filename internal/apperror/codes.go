@@ -8,6 +8,7 @@ const (
 	CodeValidation      = "GEN004"
 	CodeNotFound        = "GEN005"
 	CodeAlreadyExists   = "GEN006"
+	CodeRequestTimeout  = "GEN007"
 	CodeUnexpectedError = "GEN900"
 
 	CodeTodoNotFound       = "TDO001"

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -249,4 +250,25 @@ func TestReporter_UnexpectedFuncBinding(t *testing.T) {
 	//nolint:staticcheck // intentional: explicit type asserts the alias binding.
 	var f apperror.UnexpectedFunc = r.Unexpected
 	_ = f
+}
+
+func TestReporter_Unexpected_DeadlineIsATimeoutNotAnIncident(t *testing.T) {
+	var logs bytes.Buffer
+	ctr, sink := &fakeCounter{}, &recordingSink{}
+	r := apperror.NewReporter(newTestLogger(&logs), false, apperror.WithIncidentCounter(ctr), apperror.WithSinks(sink))
+
+	out := r.Unexpected(context.Background(), "x", fmt.Errorf("query: %w", context.DeadlineExceeded))
+
+	if out.Code() != apperror.CodeRequestTimeout {
+		t.Errorf("code = %s, want %s", out.Code(), apperror.CodeRequestTimeout)
+	}
+	if n := len(sink.snapshot()); n != 0 {
+		t.Errorf("sink received %d incidents, want 0", n)
+	}
+	if got := ctr.n.Load(); got != 0 {
+		t.Errorf("counter ticked %d times, want 0", got)
+	}
+	if bytes.Contains(logs.Bytes(), []byte(`"level":"ERROR"`)) {
+		t.Errorf("a deadline was logged at ERROR: %s", logs.String())
+	}
 }

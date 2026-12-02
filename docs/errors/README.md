@@ -31,6 +31,7 @@ In the Status column, `—` means registered but not yet constructed.
 | `GEN004` | `apperror.CodeValidation`      | `InvalidArgument`  | Validation       |
 | `GEN005` | `apperror.CodeNotFound`        | `NotFound`         | Not Found        |
 | `GEN006` | `apperror.CodeAlreadyExists`   | `AlreadyExists`    | Already Exists   |
+| `GEN007` | `apperror.CodeRequestTimeout`  | `DeadlineExceeded` | Request Timeout  |
 | `GEN900` | `apperror.CodeUnexpectedError` | `Internal`         | Unexpected Error |
 
 ## USR — Users

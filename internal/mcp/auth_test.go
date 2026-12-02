@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/grpc/codes"
 
 	"altalune.id/opensheet/internal/apikey"
 	"altalune.id/opensheet/internal/apperror"
@@ -391,6 +393,8 @@ func TestTranslateError(t *testing.T) {
 		{name: "unauthorized", err: &authn.UnauthorizedError{}, code: apperror.CodeUnauthenticated},
 		{name: "unavailable", err: &authn.UnavailableError{Cause: errors.New("db down")}, code: apperror.CodeTokenUnavailable},
 		{name: "invalid arguments", err: &rootmcp.InvalidArgumentsError{Tool: mcpinternal.ToolTodoCreate, Field: "title", Reason: "bad"}, code: apperror.CodeValidation},
+		{name: "deadline", err: fmt.Errorf("read: %w", context.DeadlineExceeded), code: apperror.CodeRequestTimeout},
+		{name: "app error cut by a deadline keeps its code", err: apperror.New(apperror.CodeSheetTabNotFound, "Tab not found", codes.NotFound).WithCause(fmt.Errorf("read: %w", context.DeadlineExceeded)), code: apperror.CodeSheetTabNotFound},
 		{name: "unrecognized error passes through", err: other},
 	}
 
