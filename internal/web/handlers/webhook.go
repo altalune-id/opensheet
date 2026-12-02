@@ -96,7 +96,9 @@ func (h *WebhookHandler) PostWebhookCreate(w http.ResponseWriter, r *http.Reques
 	e, secret, err := h.Webhooks.Create(sc.req.Context(), rawURL, desc, types)
 	if err != nil {
 		h.logFailure("web webhook: create", err)
-		h.writeNewForm(w, sc, webhookForm("", rawURL, desc, true, types), webhookError(err))
+		werr := webhookError(err)
+		werr.Message, _ = h.limitMessage(sc.req.Context(), err)
+		h.writeNewForm(w, sc, webhookForm("", rawURL, desc, true, types), werr)
 		return
 	}
 	if web.IsHTMXRequest(r) {

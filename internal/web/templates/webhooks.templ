@@ -34,13 +34,16 @@ templ webhookEphemeralBanner(d web.LayoutData) {
 
 // WebhookError is one banner: a message key, its error code, and the limit its copy names.
 type WebhookError struct {
-	Key  string
-	Code string
-	Max  int
+	Key     string
+	Code    string
+	Max     int
+	Message string
 }
 
 templ webhookErrorBanner(d web.LayoutData, e WebhookError) {
-	if e.Key != "" {
+	if e.Message != "" {
+		@ErrorBanner(d, e.Message, e.Code)
+	} else if e.Key != "" {
 		@ErrorBanner(d, d.Tr(e.Key, "Max", e.Max), e.Code)
 	}
 }

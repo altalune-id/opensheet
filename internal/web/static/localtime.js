@@ -6,8 +6,10 @@
 
 	var lang = document.documentElement.lang || undefined;
 
-	function fmt(at, tz, timeOnly) {
-		var o = timeOnly ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short', calendar: 'gregory' };
+	function fmt(at, tz, mode) {
+		var o = { dateStyle: 'medium', timeStyle: 'short', calendar: 'gregory' };
+		if (mode === 'time') o = { timeStyle: 'short' };
+		if (mode === 'date') o = { dateStyle: 'long', calendar: 'gregory' };
 		if (tz) o.timeZone = tz;
 		try {
 			return new Intl.DateTimeFormat(lang, o).format(at);
@@ -33,7 +35,12 @@
 		document.querySelectorAll('time[data-local]').forEach(function (el) {
 			var at = new Date(el.getAttribute('datetime'));
 			if (isNaN(at)) return;
-			el.textContent = fmt(at, el.getAttribute('data-tz'), el.getAttribute('data-local') === 'time') || el.textContent;
+			el.textContent = fmt(at, el.getAttribute('data-tz'), el.getAttribute('data-local')) || el.textContent;
+		});
+		document.querySelectorAll('time[data-local-title]').forEach(function (el) {
+			var at = new Date(el.getAttribute('datetime'));
+			if (isNaN(at)) return;
+			el.title = fmt(at, '', '') || el.title;
 		});
 		document.querySelectorAll('[data-zone-alt]').forEach(function (el) {
 			var at = new Date(el.getAttribute('data-at'));

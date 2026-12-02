@@ -64,6 +64,10 @@ func (p sheetsForProvision) Publish(ctx context.Context, spreadsheetID uuid.UUID
 
 func (sheetsForProvision) ValidSlug(slug string) error { return sheet.ValidateSlug(slug) }
 
+func (p sheetsForProvision) PublishAllowed(ctx context.Context, n int64) error {
+	return p.svc.PublishAllowed(ctx, n)
+}
+
 var (
 	_ sheet.TokenSources       = tokensForSheetRead{}
 	_ sheet.TokenSources       = tokensForSheetWrite{}

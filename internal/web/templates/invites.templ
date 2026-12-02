@@ -1,6 +1,8 @@
 package templates
 
 import (
+	"strconv"
+
 	"altalune.id/opensheet/internal/web"
 )
 
@@ -13,8 +15,15 @@ type InviteRow struct {
 	ProjectCount int
 }
 
+// SeatsView is an org's seat use against a finite org.members limit.
+type SeatsView struct {
+	Used, Max, Pending int64
+}
+
 type InvitesView struct {
 	OrgSlug   string
+	Seats       *SeatsView
+	SendBlocked string
 	Invites     []InviteRow
 	CustomRoles []RoleOption
 	CanManage   bool
@@ -30,6 +39,10 @@ templ InvitesPage(d web.LayoutData, v InvitesView) {
 	<section>
 		@PageHeader(d, PageHeaderProps{Title: d.Tr("invites.title"), Subtitle: invitesSubtitle(d, v)})
 		<div class="mb-4 flex flex-col gap-3 empty:hidden">
+			if s := v.Seats; s != nil {
+				{{ used, limit, pending := strconv.FormatInt(s.Used, 10), strconv.FormatInt(s.Max, 10), strconv.FormatInt(s.Pending, 10) }}
+				<p class="text-sm text-base-content/70" data-seats={ used + "/" + limit + "/" + pending }>{ d.TrN("limits.seats", int(s.Max), "Used", used, "Max", limit, "Pending", pending) }</p>
+			}
 			if v.Disabled && v.CanManage {
 				<div role="note" class="alert alert-soft alert-warning text-sm">{ d.Tr("invites.disabled_banner") }</div>
 			}
@@ -78,9 +91,16 @@ templ InvitesPage(d web.LayoutData, v InvitesView) {
 						</select>
 					}
 					@ProjectGrantFields(memberGrantCopy(d), v.Grant, "")
-					<div class="card-actions">
-						@AppButton(ButtonProps{Type: "submit", Label: d.Tr("invites.submit"), Icon: "send"})
-					</div>
+					if v.SendBlocked != "" {
+						@limitNote("invite-send-blocked", v.SendBlocked)
+						<div class="card-actions">
+							@AppButton(ButtonProps{Type: "submit", Label: d.Tr("invites.submit"), Icon: "send", Disabled: true, Attrs: templ.Attributes{"aria-describedby": "invite-send-blocked", "data-limit-blocked": true}})
+						</div>
+					} else {
+						<div class="card-actions">
+							@AppButton(ButtonProps{Type: "submit", Label: d.Tr("invites.submit"), Icon: "send"})
+						</div>
+					}
 				</div>
 			</form>
 		}

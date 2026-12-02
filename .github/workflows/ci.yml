@@ -57,7 +57,7 @@ jobs:
           n=$(gofmt -l . | tee /dev/stderr | wc -l)
           test "$n" -eq 0
       - name: Test (race + shuffle + cover, unit only)
-        run: go test -race -shuffle=on -cover ./...
+        run: go test -race -shuffle=on -timeout 20m -cover ./...
 
   # Stage 3: integration tests — need a live Postgres and much slower, so gated on Stage 2 passing.
   test-integration:
@@ -85,7 +85,7 @@ jobs:
       - name: Test (integration tag + Postgres)
         env:
           TEST_PG_DSN: postgres://opensheet:opensheet@localhost:5432/opensheet_test?sslmode=disable
-        run: go test -race -shuffle=on -p 1 -tags integration ./...
+        run: go test -race -shuffle=on -timeout 20m -p 1 -tags integration ./...
 
   # Static analysis via golangci-lint. Config lives at .golangci.yaml.
   lint:

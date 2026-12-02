@@ -32,7 +32,14 @@ func NewAPIKeyHandler(d Deps, projects *project.Service, keys *apikey.Service) *
 	return &APIKeyHandler{Deps: d, Keys: keys}
 }
 
-type listWriter func(minted *templates.APIKeyMinted, errKind, code string)
+type listWriter func(minted *templates.APIKeyMinted, fail keyFailure)
+
+type keyFailure struct{ kind, msg, code string }
+
+func (h *APIKeyHandler) keyFailure(r *http.Request, err error) keyFailure {
+	msg, _ := h.limitMessage(r.Context(), err)
+	return keyFailure{kind: apiKeyErrorKind(err), msg: msg, code: ErrorRef(err)}
+}
 
 type keyChange func(ctx context.Context, r *http.Request, id uuid.UUID) error
 
@@ -42,7 +49,7 @@ func (h *APIKeyHandler) GetKeys(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v, err := h.projectView(sc, nil, "", "")
+	v, err := h.projectView(sc, nil, keyFailure{})
 	if err != nil {
 		h.listFailed(w, sc.req, err)
 		return
@@ -84,7 +91,7 @@ func (h *APIKeyHandler) GetOrgKeys(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v, err := h.orgView(sc, nil, "", "")
+	v, err := h.orgView(sc, nil, keyFailure{})
 	if err != nil {
 		h.listFailed(w, sc.req, err)
 		return
@@ -160,12 +167,12 @@ func (h *APIKeyHandler) mintInto(w http.ResponseWriter, r *http.Request, write l
 	}
 	expiresAt, bad := expiryFor(r.PostForm.Get("expires_in"), time.Now().UTC())
 	if bad {
-		write(nil, templates.APIKeyErrorInvalidExpiry, "")
+		write(nil, keyFailure{kind: templates.APIKeyErrorInvalidExpiry})
 		return
 	}
 	scopes, ok := formScopes(r)
 	if !ok {
-		write(nil, templates.APIKeyErrorScope, "")
+		write(nil, keyFailure{kind: templates.APIKeyErrorScope})
 		return
 	}
 	in := mintInput{
@@ -178,11 +185,11 @@ func (h *APIKeyHandler) mintInto(w http.ResponseWriter, r *http.Request, write l
 	k, plaintext, err := mint(in)
 	if err != nil {
 		h.LogErr("web apikey: mint", err)
-		write(nil, apiKeyErrorKind(err), ErrorRef(err))
+		write(nil, h.keyFailure(r, err))
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	write(&templates.APIKeyMinted{ID: k.ID.String(), Name: k.Name, Plaintext: plaintext}, "", "")
+	write(&templates.APIKeyMinted{ID: k.ID.String(), Name: k.Name, Plaintext: plaintext}, keyFailure{})
 }
 
 func (h *APIKeyHandler) changeInto(w http.ResponseWriter, r *http.Request, write listWriter, change keyChange) {
@@ -197,24 +204,25 @@ func (h *APIKeyHandler) changeInto(w http.ResponseWriter, r *http.Request, write
 	}
 	if err := change(r.Context(), r, id); err != nil {
 		h.LogErr("web apikey: change", err)
-		write(nil, apiKeyErrorKind(err), ErrorRef(err))
+		write(nil, h.keyFailure(r, err))
 		return
 	}
-	write(nil, "", "")
+	write(nil, keyFailure{})
 }
 
-func baseView(base string, minted *templates.APIKeyMinted, errKind, code string) templates.APIKeysView {
+func baseView(base string, minted *templates.APIKeyMinted, fail keyFailure) templates.APIKeysView {
 	return templates.APIKeysView{
-		Base:      base,
-		Scopes:    scopeOptions(),
-		Expiries:  expiryOptions(),
-		Minted:    minted,
-		ErrorKind: errKind,
-		ErrorCode: code,
+		Base:         base,
+		Scopes:       scopeOptions(),
+		Expiries:     expiryOptions(),
+		Minted:       minted,
+		ErrorKind:    fail.kind,
+		ErrorMessage: fail.msg,
+		ErrorCode:    fail.code,
 	}
 }
 
-func (h *APIKeyHandler) projectView(sc ProjectScope, minted *templates.APIKeyMinted, errKind, code string) (templates.APIKeysView, error) {
+func (h *APIKeyHandler) projectView(sc ProjectScope, minted *templates.APIKeyMinted, fail keyFailure) (templates.APIKeysView, error) {
 	items, err := h.Keys.List(sc.req.Context(), sc.project.ID)
 	if err != nil {
 		return templates.APIKeysView{}, err
@@ -223,7 +231,7 @@ func (h *APIKeyHandler) projectView(sc ProjectScope, minted *templates.APIKeyMin
 	if err != nil {
 		return templates.APIKeysView{}, err
 	}
-	v := baseView(h.ProjectURL(sc, "/apikeys"), minted, errKind, code)
+	v := baseView(h.ProjectURL(sc, "/apikeys"), minted, fail)
 	v.Scopes = projectScopes(v.Scopes)
 	v.Presets = keyPresets()
 	v.CanManage = holds(sc.req, authz.APIKeysWrite)
@@ -241,7 +249,7 @@ func (h *APIKeyHandler) projectView(sc ProjectScope, minted *templates.APIKeyMin
 	return v, nil
 }
 
-func (h *APIKeyHandler) orgView(sc OrgScope, minted *templates.APIKeyMinted, errKind, code string) (templates.APIKeysView, error) {
+func (h *APIKeyHandler) orgView(sc OrgScope, minted *templates.APIKeyMinted, fail keyFailure) (templates.APIKeysView, error) {
 	items, err := h.Keys.ListOrg(sc.req.Context())
 	if err != nil {
 		return templates.APIKeysView{}, err
@@ -250,7 +258,7 @@ func (h *APIKeyHandler) orgView(sc OrgScope, minted *templates.APIKeyMinted, err
 	if err != nil {
 		return templates.APIKeysView{}, err
 	}
-	v := baseView(web.Path(h.Cfg.HTTP.BasePath, "/orgs/"+sc.org.Slug+"/apikeys"), minted, errKind, code)
+	v := baseView(web.Path(h.Cfg.HTTP.BasePath, "/orgs/"+sc.org.Slug+"/apikeys"), minted, fail)
 	v.OrgLevel, v.HasGrant, v.Projects = true, true, options
 	v.CanManage = holds(sc.req, authz.APIKeysWrite)
 	for _, k := range items {
@@ -260,8 +268,8 @@ func (h *APIKeyHandler) orgView(sc OrgScope, minted *templates.APIKeyMinted, err
 }
 
 func (h *APIKeyHandler) projectWriter(w http.ResponseWriter, sc ProjectScope) listWriter {
-	return func(minted *templates.APIKeyMinted, errKind, code string) {
-		v, err := h.projectView(sc, minted, errKind, code)
+	return func(minted *templates.APIKeyMinted, fail keyFailure) {
+		v, err := h.projectView(sc, minted, fail)
 		if err != nil {
 			h.listFailed(w, sc.req, err)
 			return
@@ -271,8 +279,8 @@ func (h *APIKeyHandler) projectWriter(w http.ResponseWriter, sc ProjectScope) li
 }
 
 func (h *APIKeyHandler) orgWriter(w http.ResponseWriter, sc OrgScope) listWriter {
-	return func(minted *templates.APIKeyMinted, errKind, code string) {
-		v, err := h.orgView(sc, minted, errKind, code)
+	return func(minted *templates.APIKeyMinted, fail keyFailure) {
+		v, err := h.orgView(sc, minted, fail)
 		if err != nil {
 			h.listFailed(w, sc.req, err)
 			return

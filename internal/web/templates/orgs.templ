@@ -14,6 +14,11 @@ type OrgsView struct {
 templ OrgsPage(d web.LayoutData, v OrgsView) {
 	<section>
 		@PageHeader(d, PageHeaderProps{Title: "Organizations", Subtitle: "Every workspace you belong to.", Actions: orgsActions(d)})
+		if orgCreateShown(d) && d.OrgCreateBlocked != "" {
+			<div class="mb-4">
+				@limitNote("org-create-blocked", d.OrgCreateBlocked)
+			</div>
+		}
 		if v.Error != "" {
 			<div class="mb-4">
 				@ErrorBanner(d, v.Error, v.ErrorCode)
@@ -24,7 +29,7 @@ templ OrgsPage(d web.LayoutData, v OrgsView) {
 				<div class="card-body items-center gap-2 p-8 text-center">
 					@icons.Icon("building-2", "size-8 text-base-content/70")
 					<p class="text-sm text-base-content/70">You do not belong to any organization yet.</p>
-					if d.Caps.OrgCreation {
+					if orgCreateShown(d) && d.OrgCreateBlocked == "" {
 						<div class="card-actions mt-2 justify-center">
 							@AppButton(ButtonProps{Label: "Create one", Href: d.Href("/orgs/new")})
 						</div>
@@ -53,7 +58,9 @@ templ OrgsPage(d web.LayoutData, v OrgsView) {
 }
 
 templ orgsActions(d web.LayoutData) {
-	if d.Caps.OrgCreation {
+	if orgCreateShown(d) && d.OrgCreateBlocked != "" {
+		@limitBlockedButton(d.Tr("nav.new_organization"), "plus", "org-create-blocked")
+	} else if orgCreateShown(d) {
 		@AppButton(ButtonProps{Label: d.Tr("nav.new_organization"), Icon: "plus", Href: d.Href("/orgs/new")})
 	}
 }

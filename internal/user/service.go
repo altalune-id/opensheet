@@ -48,6 +48,7 @@ type Service struct {
 	log        *slog.Logger
 	unexpected apperror.UnexpectedFunc
 	now        func() time.Time
+	suspension *suspension
 }
 
 // ServiceOption tunes Service construction.
@@ -212,6 +213,9 @@ func (s *Service) EnsureFromOIDC(ctx context.Context, claims Claims) (*User, err
 	// SECURITY: the subject is the stable identity, not the email; resolving by email first breaks login when the IdP address changes.
 	linked, err := s.store.ByIDP(ctx, issuer, subject)
 	if err == nil {
+		if linked.SuspendedAt != nil {
+			return nil, &SuspendedError{Contact: s.contact()}
+		}
 		return s.refreshFromClaims(ctx, linked, claims)
 	}
 	if !IsNotFoundError(err) {
@@ -224,6 +228,9 @@ func (s *Service) EnsureFromOIDC(ctx context.Context, claims Claims) (*User, err
 	}
 	existing, err := s.store.ByEmail(ctx, email)
 	if err == nil {
+		if existing.SuspendedAt != nil {
+			return nil, &SuspendedError{Contact: s.contact()}
+		}
 		return s.relink(ctx, existing, issuer, subject, claims)
 	}
 	if !IsNotFoundError(err) {

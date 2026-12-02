@@ -60,7 +60,7 @@ func TestSystemBadge_ExplainsItself(t *testing.T) {
 	assert.NotContains(t, render(t, SystemBadge(enData(), false)), "tabindex", "a badge inside a link must not add a second tab stop")
 	body := render(t, SystemBadge(enData(), true))
 	assert.Contains(t, body, ">Protected<")
-	assert.Contains(t, body, `data-tip="Created by OpenSheet. It can&#39;t be renamed or removed."`)
+	assert.Contains(t, body, `<span class="tooltip-content" aria-hidden="true">Created by OpenSheet. It can&#39;t be renamed or removed.</span>`)
 	assert.Contains(t, body, `class="sr-only"`)
 	assert.Contains(t, body, `tabindex="0"`)
 }

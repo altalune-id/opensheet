@@ -83,7 +83,7 @@ func (h *SpreadsheetHandler) PostCreate(w http.ResponseWriter, r *http.Request) 
 		h.LogErr("web spreadsheet: register", err)
 		h.createFailed(w, sc, templates.SpreadsheetsView{
 			CredentialID: credID.String(), GoogleFileID: fileID, Title: title,
-			Error: registerMessage(err), ErrorCode: ErrorRef(err),
+			Error: h.limitOr(sc.req.Context(), err, registerMessage(err)), ErrorCode: ErrorRef(err),
 			NoAccess: noAccessFor(sc, h.Credentials, h.Cfg.HTTP.BasePath, credID, err),
 		})
 		return

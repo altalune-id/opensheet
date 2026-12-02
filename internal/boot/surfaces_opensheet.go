@@ -50,6 +50,7 @@ func opensheetConsoleHandlers(deps webhandlers.Deps, s *Services) []web.Register
 		webhandlers.NewSheetHandler(deps, s.Projects, s.Sheets, s.Spreadsheets, s.Credentials, s.Read, s.Fix, s.APIKeys),
 		webhandlers.NewGoogleConnectHandler(deps, s.Projects, s.Credentials, s.Connect),
 		webhandlers.NewRoleHandler(deps, s.Roles),
+		webhandlers.NewActivityHandler(deps, s.Audit),
 		webhandlers.NewDevelopersHandler(deps, s.Projects, s.Sheets, s.APIKeys),
 	}
 	if !mountTodo {

@@ -232,7 +232,7 @@ func TestPostgres_Sheet_CacheTTLRoundTripsInSeconds(t *testing.T) {
 	for name, ttl := range map[string]time.Duration{
 		"90s":  90 * time.Second,
 		"zero": 0,
-		"1s":   time.Second,
+		"30s":  sheet.MinCacheTTL,
 		"24h":  24 * time.Hour,
 	} {
 		t.Run(name, func(t *testing.T) {

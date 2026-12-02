@@ -457,6 +457,30 @@ func boolToInt(b bool) int64 {
 
 func (s *sqliteStore) LockOrg(context.Context, uuid.UUID) error { return nil }
 
+func (s *sqliteStore) CountCreatedBy(ctx context.Context, userID uuid.UUID) (int64, error) {
+	var row struct {
+		Count int64 `alias:"count"`
+	}
+	stmt := sqlite.RawStatement(`SELECT count(*) AS "count" FROM `+s.orgs.TableName()+` WHERE created_by = #userID AND system = 0`, sqlite.RawArgs{"#userID": userID.String()})
+	if err := stmt.QueryContext(ctx, s.conn(ctx), &row); err != nil {
+		return 0, fmt.Errorf("org.sqlite: count created by: %w", err)
+	}
+	return row.Count, nil
+}
+
+func (s *sqliteStore) IsStaff(ctx context.Context, userID uuid.UUID) (bool, error) {
+	var row struct {
+		Count int64 `alias:"count"`
+	}
+	orgs := s.orgs.TableName()
+	stmt := sqlite.RawStatement(`SELECT count(*) AS "count" FROM `+s.members.TableName()+` WHERE user_id = #userID AND role IN ('owner','admin')`+
+		` AND org_id = (SELECT id FROM `+orgs+` WHERE system = 1 ORDER BY created_at, id LIMIT 1)`, sqlite.RawArgs{"#userID": userID.String()})
+	if err := stmt.QueryContext(ctx, s.conn(ctx), &row); err != nil {
+		return false, fmt.Errorf("org.sqlite: is staff: %w", err)
+	}
+	return row.Count > 0, nil
+}
+
 func (s *sqliteStore) conn(ctx context.Context) qrm.DB {
 	if tx, ok := pdb.CurrentTx(ctx); ok {
 		return tx

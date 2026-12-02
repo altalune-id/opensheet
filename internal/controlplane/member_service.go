@@ -23,9 +23,9 @@ func NewMemberService(rz *authz.Resolver, orgs *org.Service) *MemberService {
 	return &MemberService{authz: rz, orgs: orgs}
 }
 
-// ListMembers returns the members of the principal's own org. SECURITY: the org is read from the principal alone, so no caller can re-target this read.
-func (s *MemberService) ListMembers(ctx context.Context, _ *connect.Request[orgv1.ListMembersRequest]) (*connect.Response[orgv1.ListMembersResponse], error) {
-	ctx, p, err := principal(ctx, s.authz)
+// ListMembers returns the members of the principal's org. SECURITY: a person may name only an org they belong to; a key stays on its own.
+func (s *MemberService) ListMembers(ctx context.Context, req *connect.Request[orgv1.ListMembersRequest]) (*connect.Response[orgv1.ListMembersResponse], error) {
+	ctx, p, err := scopeToOrg(ctx, s.authz, s.orgs, req.Msg.GetOrg())
 	if err != nil {
 		return nil, err
 	}

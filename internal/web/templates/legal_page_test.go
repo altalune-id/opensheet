@@ -23,7 +23,7 @@ func TestLegal_PageShowsSummaryContentsAndFooter(t *testing.T) {
 	body := render(t, LegalPage(enData(), LegalView{Doc: doc}))
 
 	assert.Equal(t, 1, strings.Count(body, "<h1"), "the title renders once")
-	assert.Contains(t, body, "Last updated 2026-11-01")
+	assert.Contains(t, body, `Last updated <time datetime="2026-11-01" data-local="date" data-tz="UTC">2026-11-01</time>`)
 	assert.Contains(t, between(t, body, "data-legal-summary", "</aside>"), "You own your &lt;data&gt;.")
 	assert.Contains(t, between(t, body, "data-legal-toc", "</nav>"), `<a href="#your-account"`)
 	footer := between(t, body, "data-legal-footer", "</footer>")

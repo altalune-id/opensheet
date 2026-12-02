@@ -42,6 +42,10 @@ func (h *TipsHandler) postSeen(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	if p, _, ok := h.loadSession(r); ok && InSupportVisit(p) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	p, sid, ok := h.LoadSession(r)
 	if !ok || p.UserID == uuid.Nil {
 		h.toSignIn(w, r)

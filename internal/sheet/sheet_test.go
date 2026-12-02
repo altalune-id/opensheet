@@ -143,9 +143,11 @@ func TestNew_CacheTTL(t *testing.T) {
 		ok   bool
 	}{
 		{name: "accepts zero meaning the configured default", ttl: 0, ok: true},
-		{name: "accepts 1s lower bound", ttl: time.Second, ok: true},
+		{name: "accepts 30s lower bound", ttl: 30 * time.Second, ok: true},
 		{name: "accepts 90s", ttl: 90 * time.Second, ok: true},
 		{name: "accepts 24h upper bound", ttl: 24 * time.Hour, ok: true},
+		{name: "rejects 29s", ttl: 29 * time.Second},
+		{name: "rejects 1s", ttl: time.Second},
 		{name: "rejects 999ms", ttl: 999 * time.Millisecond},
 		{name: "rejects 25h", ttl: 25 * time.Hour},
 		{name: "rejects negative", ttl: -time.Second},
@@ -273,8 +275,9 @@ func TestSetTTL(t *testing.T) {
 		ok   bool
 	}{
 		{name: "accepts zero", ttl: 0, ok: true},
-		{name: "accepts 1s", ttl: time.Second, ok: true},
+		{name: "accepts 30s", ttl: 30 * time.Second, ok: true},
 		{name: "accepts 24h", ttl: 24 * time.Hour, ok: true},
+		{name: "rejects 29s", ttl: 29 * time.Second},
 		{name: "rejects 999ms", ttl: 999 * time.Millisecond},
 		{name: "rejects 25h", ttl: 25 * time.Hour},
 		{name: "rejects negative", ttl: -time.Hour},
@@ -446,13 +449,13 @@ func assertAppError(t *testing.T, ae *apperror.AppError, wantCode string) {
 }
 
 func TestNew_RejectsSubSecondTTL(t *testing.T) {
-	for _, ttl := range []time.Duration{1500 * time.Millisecond, 2*time.Second + time.Nanosecond, 90*time.Second + 500*time.Millisecond} {
+	for _, ttl := range []time.Duration{30*time.Second + 500*time.Millisecond, 31*time.Second + time.Nanosecond, 90*time.Second + 500*time.Millisecond} {
 		_, err := New(NewParams{OrgID: uuid.Must(uuid.NewV7()), ProjectID: uuid.Must(uuid.NewV7()), SpreadsheetID: uuid.Must(uuid.NewV7()), Tab: "Q1", Slug: "prices", Visibility: VisibilityKey, CacheTTL: ttl})
 		if !IsInvalidTTLError(err) {
 			t.Errorf("New(ttl=%v) error = %v, want InvalidTTLError", ttl, err)
 		}
 	}
-	for _, ttl := range []time.Duration{DefaultCacheTTL, time.Second, 90 * time.Second, MaxCacheTTL} {
+	for _, ttl := range []time.Duration{DefaultCacheTTL, MinCacheTTL, 90 * time.Second, MaxCacheTTL} {
 		if _, err := New(NewParams{OrgID: uuid.Must(uuid.NewV7()), ProjectID: uuid.Must(uuid.NewV7()), SpreadsheetID: uuid.Must(uuid.NewV7()), Tab: "Q1", Slug: "prices", Visibility: VisibilityKey, CacheTTL: ttl}); err != nil {
 			t.Errorf("New(ttl=%v) = %v, want nil", ttl, err)
 		}
@@ -508,5 +511,13 @@ func TestSetWritable_TogglesAndBumpsUpdatedAt(t *testing.T) {
 	sh.SetWritable(false)
 	if sh.Writable {
 		t.Error("Writable = true, want false")
+	}
+}
+
+func TestSheet_TTLBelowFloorClampedAtRead(t *testing.T) {
+	for secs, want := range map[int64]time.Duration{0: DefaultCacheTTL, 1: 30 * time.Second, 29: 30 * time.Second, 30: 30 * time.Second, 600: 10 * time.Minute} {
+		if got := ttlFromSecs(secs); got != want {
+			t.Errorf("ttlFromSecs(%d) = %v, want %v", secs, got, want)
+		}
 	}
 }

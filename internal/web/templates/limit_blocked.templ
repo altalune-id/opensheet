@@ -1,0 +1,67 @@
+package templates
+
+import (
+	"altalune.id/opensheet/internal/web"
+	"altalune.id/opensheet/internal/web/icons"
+)
+
+templ limitBlockedButton(label, icon, noteID string) {
+	@AppButton(ButtonProps{Label: label, Icon: icon, Disabled: true, Attrs: templ.Attributes{"aria-describedby": noteID, "data-limit-blocked": true}})
+}
+
+templ limitNote(id, msg string) {
+	<div id={ id } role="note" class="alert alert-soft alert-warning text-sm">{ msg }</div>
+}
+
+templ newOrgMenuItem(d web.LayoutData, label string) {
+	if orgCreateShown(d) && d.OrgCreateBlocked == "" {
+		<li>
+			<a href={ templ.SafeURL(d.Href("/orgs/new")) }>
+				@icons.Icon("plus", "size-4 shrink-0")
+				<span class="truncate">{ label }</span>
+			</a>
+		</li>
+	} else if orgCreateShown(d) {
+		<li class="menu-disabled" data-limit-blocked>
+			<span class="items-start">
+				@icons.Icon("plus", "size-4 shrink-0 mt-0.5")
+				<span class="flex min-w-0 flex-col">
+					<span class="truncate">{ label }</span>
+					<span class="whitespace-normal text-xs">{ d.OrgCreateBlocked }</span>
+				</span>
+			</span>
+		</li>
+	}
+}
+
+templ newProjectMenuItem(d web.LayoutData, label string) {
+	if d.ProjectCreateBlocked == "" {
+		<li>
+			<a href={ templ.SafeURL(d.OrgPath("/projects/new")) }>
+				@icons.Icon("plus", "size-4 shrink-0")
+				<span class="truncate">{ label }</span>
+			</a>
+		</li>
+	} else {
+		<li class="menu-disabled" data-limit-blocked>
+			<span class="items-start">
+				@icons.Icon("plus", "size-4 shrink-0 mt-0.5")
+				<span class="flex min-w-0 flex-col">
+					<span class="truncate">{ label }</span>
+					<span class="whitespace-normal text-xs">{ d.ProjectCreateBlocked }</span>
+				</span>
+			</span>
+		</li>
+	}
+}
+
+func orgCreateShown(d web.LayoutData) bool {
+	return d.Caps.OrgCreation && !d.OrgCreateHidden
+}
+
+func limitBlockedAttrs(blocked bool) templ.Attributes {
+	if !blocked {
+		return nil
+	}
+	return templ.Attributes{"data-limit-blocked": true}
+}

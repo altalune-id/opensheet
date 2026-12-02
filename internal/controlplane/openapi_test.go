@@ -34,7 +34,7 @@ func openAPIServer(t *testing.T, enabled bool, auth *controlplane.BasicAuth) *ht
 	orgSvc := org.NewService(orgs, capabilities.Capabilities{OrgCreation: true}, log, reporter.Unexpected, fakes.UnitOfWork)
 	srv := controlplane.New(nil, kernel, controlplane.Deps{
 		Orgs:     orgSvc,
-		Projects: project.NewService(projs, log, reporter.Unexpected),
+		Projects: project.NewService(projs, log, reporter.Unexpected, fakes.UnitOfWork),
 		Authz:    resolverFor(orgSvc),
 	})
 	srv.OpenAPIEnabled = enabled

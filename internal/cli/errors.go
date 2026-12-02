@@ -230,3 +230,22 @@ func IsSessionFileError(err error) bool {
 	_, ok := errors.AsType[*SessionFileError](err)
 	return ok
 }
+
+// UnknownProjectError refuses a --project id that names no project.
+type UnknownProjectError struct{ ID string }
+
+func (e *UnknownProjectError) Error() string { return "admin limits: no project with id " + e.ID }
+
+// IsUnknownProjectError reports whether err's tree contains an *UnknownProjectError.
+func IsUnknownProjectError(err error) bool {
+	_, ok := errors.AsType[*UnknownProjectError](err)
+	return ok
+}
+
+// ErrorLine renders err for the terminal: an app error as "CODE: message", anything else as its text.
+func ErrorLine(err error) string {
+	if ae, ok := apperror.AsAppError(err); ok && ae.Code() != "" {
+		return ae.Code() + ": " + ae.Message()
+	}
+	return err.Error()
+}

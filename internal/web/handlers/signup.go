@@ -55,7 +55,10 @@ func (h *SignupHandler) GetSignup(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, web.Path(h.Cfg.HTTP.BasePath, "/"), http.StatusSeeOther)
 		return
 	}
-	Render(w, r, templates.SignupCompleteLayout(h.Base(r, "Complete signup"), h.defaultView(p)))
+	base := h.Base(r, "Complete signup")
+	base.Principal = &p
+	h.takeNotice(r, &base)
+	Render(w, r, templates.SignupCompleteLayout(base, h.defaultView(p)))
 }
 
 // PostSignup validates the form, provisions the org + first project, stamps terms, and redirects to the project overview.
@@ -124,7 +127,7 @@ func (h *SignupHandler) PostSignup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.LogErr("signup: create org", err)
-		view.Error = "Could not create the organization."
+		view.Error = h.limitOr(ctx, err, "Could not create the organization.")
 		view.ErrorCode = ErrorRef(err)
 		h.render(w, r, view)
 		return
@@ -145,7 +148,7 @@ func (h *SignupHandler) PostSignup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.LogErr("signup: create project", err)
-		view.Error = "Could not create the first project."
+		view.Error = h.limitOr(ctx, err, "Could not create the first project.")
 		view.ErrorCode = ErrorRef(err)
 		h.render(w, r, view)
 		return
@@ -189,7 +192,7 @@ func (h *SignupHandler) defaultView(p session.Principal) templates.SignupComplet
 		Email:          p.Email,
 		Name:           p.Name,
 		AskDisplayName: strings.TrimSpace(p.Name) == "",
-		AskAccept:      h.Cfg.Compliance.RequireAcceptance && p.TermsAcceptedAt.IsZero(),
+		AskAccept:      needsTerms(p, h.TermsUpdatedAt, h.Cfg.Compliance.RequireAcceptance),
 		TermsURL:       terms,
 		PrivacyURL:     privacy,
 		OrgSlug:        slugs.Generate(),

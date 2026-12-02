@@ -14,6 +14,7 @@ import (
 	"altalune.id/opensheet/gworkspace"
 	"altalune.id/opensheet/internal/credential"
 	"altalune.id/opensheet/internal/i18n"
+	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/platform/tenant"
 	"altalune.id/opensheet/internal/project"
@@ -131,6 +132,10 @@ func (h *GoogleConnectHandler) GetCallback(w http.ResponseWriter, r *http.Reques
 	}
 	c, err := h.Connect.Complete(r.Context(), q.Get("code"), state, p.UserID)
 	if err != nil {
+		if msg, ok := h.limitMessage(r.Context(), err); ok {
+			h.googleErrorText(w, r, back, http.StatusUnprocessableEntity, "google.error.failed_title", msg, err)
+			return
+		}
 		h.LogErr("web google connect: complete", err)
 		h.googleError(w, r, back, connectStatus(err), "google.error.failed_title", connectMessageKey(err), err)
 		return
@@ -181,6 +186,10 @@ func (h *GoogleConnectHandler) GetPicker(w http.ResponseWriter, r *http.Request)
 	}
 	sc, ok := h.requireProjectSlugs(w, r, st.Org, st.Project)
 	if !ok {
+		return
+	}
+	if authz.SupportVisit(sc.req.Context()) {
+		h.googleError(w, sc.req, sc.credentialsPath(), http.StatusForbidden, "errors.not_allowed.title", "authz.support_hidden", &authz.SupportHiddenError{})
 		return
 	}
 	credID, err := uuid.Parse(st.CredentialID)
@@ -244,9 +253,8 @@ func (h *GoogleConnectHandler) browserToken(w http.ResponseWriter, sc ProjectSco
 
 //i18n:use picker.not_connector
 
-// SECURITY: a Google grant is personal, so only the member who connected it may browse its Drive through the Picker, owners included.
 func (d Deps) refuseNonConnector(w http.ResponseWriter, sc ProjectScope, c *credential.Credential) bool {
-	if c.AuthorizedByUserID == sc.principal.UserID {
+	if credential.UsableBy(sc.req.Context(), c) == nil {
 		return true
 	}
 	d.googleError(w, sc.req, sc.credentialsPath(), http.StatusForbidden, "google.error.not_connector_title", "picker.not_connector")
@@ -289,8 +297,12 @@ func connectMessageKey(err error) string {
 //i18n:use google.error.*
 
 func (d Deps) googleError(w http.ResponseWriter, r *http.Request, back string, status int, titleKey, bodyKey string, cause ...error) {
+	d.googleErrorText(w, r, back, status, titleKey, i18n.TranslatorFrom(r.Context()).T(bodyKey), cause...)
+}
+
+func (d Deps) googleErrorText(w http.ResponseWriter, r *http.Request, back string, status int, titleKey, message string, cause ...error) {
 	tr := i18n.TranslatorFrom(r.Context())
-	view := templates.ErrorView{Status: status, Title: tr.T(titleKey), Message: tr.T(bodyKey), Code: ErrorRef(cause...)}
+	view := templates.ErrorView{Status: status, Title: tr.T(titleKey), Message: message, Code: ErrorRef(cause...)}
 	if back != "" {
 		view.BackLabel, view.BackHref = tr.T("google.error.back"), web.Path(d.Cfg.HTTP.BasePath, back)
 	}

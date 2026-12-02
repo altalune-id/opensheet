@@ -19,6 +19,7 @@ import (
 
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/boot"
+	"altalune.id/opensheet/internal/limits"
 	"altalune.id/opensheet/internal/onboard"
 	"altalune.id/opensheet/internal/org"
 	"altalune.id/opensheet/internal/platform/authz"
@@ -62,6 +63,20 @@ func probeRoutes() []probeRoute {
 		{http.MethodGet, base + "/roles", nil},
 		{http.MethodGet, base + "/roles/new", nil},
 		{http.MethodGet, base + "/roles/" + id, nil},
+		{http.MethodGet, base + "/activity", nil},
+		{http.MethodGet, "/admin", nil},
+		{http.MethodGet, "/admin/users", nil},
+		{http.MethodGet, "/admin/orgs/" + org, nil},
+		{http.MethodGet, "/admin/limits", nil},
+		{http.MethodGet, "/admin/activity", nil},
+		{http.MethodPost, "/admin/orgs/" + org + "/assume", url.Values{"reason": {"probe"}}},
+		{http.MethodPost, "/admin/support/renew", url.Values{}},
+		{http.MethodPost, "/admin/support/exit", url.Values{}},
+		{http.MethodPost, "/admin/limits", url.Values{"key": {"org.projects"}, "value": {"3"}}},
+		{http.MethodPost, "/admin/limits/overrides", url.Values{"key": {"org.projects"}, "subject": {org}, "value": {"3"}}},
+		{http.MethodPost, "/admin/limits/overrides/delete", url.Values{"key": {"org.projects"}, "kind": {"org"}, "id": {id}}},
+		{http.MethodPost, "/admin/users/" + id + "/suspend", url.Values{}},
+		{http.MethodPost, "/admin/users/" + id + "/unsuspend", url.Values{}},
 		{http.MethodGet, base + "/apikeys", nil},
 		{http.MethodGet, base + "/projects", nil},
 		{http.MethodGet, base + "/projects/new", nil},
@@ -340,6 +355,7 @@ func templatize(path string) string {
 	path = strings.Replace(path, "/orgs/probe-org", "/orgs/{org}", 1)
 	path = strings.Replace(path, "/settings/tokens/probe-org/", "/settings/tokens/{org}/", 1)
 	path = strings.Replace(path, "/projects/probe-project", "/projects/{project}", 1)
+	path = strings.Replace(path, "/admin/users/{id}/", "/admin/users/{user}/", 1)
 	if strings.HasPrefix(path, "/orgs/{org}/members/{id}/") {
 		path = strings.Replace(path, "/members/{id}/", "/members/{user}/", 1)
 	}
@@ -520,6 +536,7 @@ func TestOrgSwitcher_PinnedOrgIsNotAlsoOfferedToSwitchTo(t *testing.T) {
 		Email: "probe-two-orgs@example.com", Name: "Probe", Source: user.SourceOIDC,
 	})
 	require.NoError(t, err)
+	require.NoError(t, srv.Limits.SetOverride(context.Background(), limits.Subject{Kind: limits.SubjectUser, ID: owner.ID}, limits.UserOrgsCreated, limits.Unlimited, uuid.Nil))
 	active, err := srv.Orgs.Create(context.Background(), org.CreateRequest{
 		Slug: "org-active", Name: "Org Active", OwnerID: owner.ID,
 	})

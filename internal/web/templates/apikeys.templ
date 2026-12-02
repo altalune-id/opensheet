@@ -103,11 +103,15 @@ type APIKeysView struct {
 	Minted    *APIKeyMinted
 	Presets   []APIKeyPreset
 	ErrorKind string
+	// ErrorMessage is a refusal already rendered for the reader, shown in place of ErrorKind's copy.
+	ErrorMessage string
 	ErrorCode string
 }
 
-templ apikeyBanner(d web.LayoutData, kind, code string) {
-	if kind == APIKeyErrorScope {
+templ apikeyBanner(d web.LayoutData, kind, msg, code string) {
+	if msg != "" {
+		@ErrorBanner(d, msg, code)
+	} else if kind == APIKeyErrorScope {
 		@ErrorBanner(d, d.Tr("apikey.error_scope"), code)
 	} else if kind == APIKeyErrorNotFound {
 		@ErrorBanner(d, d.Tr("apikey.error_not_found"), code)
@@ -310,7 +314,7 @@ templ APIKeyList(d web.LayoutData, v APIKeysView) {
 templ apikeyListBody(d web.LayoutData, v APIKeysView) {
 	<div id="apikey-list" class="mt-6">
 		<div class="mb-4 empty:hidden">
-			@apikeyBanner(d, v.ErrorKind, v.ErrorCode)
+			@apikeyBanner(d, v.ErrorKind, v.ErrorMessage, v.ErrorCode)
 		</div>
 		<ul class="list rounded-box border border-base-300 bg-base-100">
 			if len(v.Items) == 0 && v.Personal {

@@ -13,6 +13,7 @@ import (
 	sqlitedrv "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	pdb "altalune.id/opensheet/internal/platform/db"
 	sqliteent "altalune.id/opensheet/internal/platform/db/entity/sqlite"
 	"altalune.id/opensheet/internal/platform/tenant"
 )
@@ -24,6 +25,14 @@ type sqliteStore struct {
 
 func newSQLiteStore(db *sql.DB, tablePrefix string) *sqliteStore {
 	return &sqliteStore{db: db, table: sqliteent.NewSpreadsheets(tablePrefix)}
+}
+
+// NOTE: enrolls in the caller's unit of work, so a read or save never waits on the writer that unit holds.
+func (s *sqliteStore) conn(ctx context.Context) qrm.DB {
+	if tx, ok := pdb.CurrentTx(ctx); ok {
+		return tx
+	}
+	return s.db
 }
 
 type sqliteSpreadsheetRow struct {
@@ -109,7 +118,7 @@ func (s *sqliteStore) Save(ctx context.Context, sp *Spreadsheet) error {
 				s.table.UpdatedAt.SET(sqlite.String(updatedAt)),
 			).WHERE(s.table.OrgID.EQ(sqlite.String(tc.OrgID.String()))),
 		)
-	res, err := stmt.ExecContext(ctx, s.db)
+	res, err := stmt.ExecContext(ctx, s.conn(ctx))
 	if err != nil {
 		if isSQLiteUniqueViolation(err) {
 			return &AlreadyExistsError{
@@ -199,7 +208,7 @@ func (s *sqliteStore) List(ctx context.Context, orgID, projectID uuid.UUID) ([]*
 	}
 	stmt := s.listStmt(orgID, projectID)
 	var rows []sqliteSpreadsheetRow
-	if err := stmt.QueryContext(ctx, s.db, &rows); err != nil {
+	if err := stmt.QueryContext(ctx, s.conn(ctx), &rows); err != nil {
 		return nil, fmt.Errorf("spreadsheet.sqlite.List: %w", err)
 	}
 	out := make([]*Spreadsheet, 0, len(rows))
@@ -221,7 +230,7 @@ func (s *sqliteStore) Delete(ctx context.Context, id uuid.UUID) error {
 	stmt := s.table.DELETE().
 		WHERE(s.table.ID.EQ(sqlite.String(id.String())).
 			AND(s.table.OrgID.EQ(sqlite.String(tc.OrgID.String()))))
-	res, err := stmt.ExecContext(ctx, s.db)
+	res, err := stmt.ExecContext(ctx, s.conn(ctx))
 	if err != nil {
 		return fmt.Errorf("spreadsheet.sqlite.Delete: %w", err)
 	}
@@ -241,7 +250,7 @@ func (s *sqliteStore) queryOne(ctx context.Context, cond sqlite.BoolExpression, 
 		WHERE(cond).
 		LIMIT(1)
 	var row sqliteSpreadsheetRow
-	if err := stmt.QueryContext(ctx, s.db, &row); err != nil {
+	if err := stmt.QueryContext(ctx, s.conn(ctx), &row); err != nil {
 		if errors.Is(err, qrm.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 			return nil, notFound
 		}

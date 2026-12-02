@@ -14,6 +14,7 @@ import (
 	sqlitedrv "modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 
+	pdb "altalune.id/opensheet/internal/platform/db"
 	sqliteent "altalune.id/opensheet/internal/platform/db/entity/sqlite"
 	"altalune.id/opensheet/internal/platform/tenant"
 )
@@ -25,6 +26,14 @@ type sqliteStore struct {
 
 func newSQLiteStore(db *sql.DB, tablePrefix string) *sqliteStore {
 	return &sqliteStore{db: db, table: sqliteent.NewProjects(tablePrefix)}
+}
+
+// NOTE: enrolls in the caller's unit of work, so a read or save never waits on the writer that unit holds.
+func (s *sqliteStore) conn(ctx context.Context) qrm.DB {
+	if tx, ok := pdb.CurrentTx(ctx); ok {
+		return tx
+	}
+	return s.db
 }
 
 type sqliteProjectRow struct {
@@ -84,7 +93,7 @@ func (s *sqliteStore) Save(ctx context.Context, p *Project) error {
 				s.table.System.SET(sqlite.Int64(sysVal)),
 			).WHERE(s.table.OrgID.EQ(sqlite.String(tc.OrgID.String()))),
 		)
-	res, err := stmt.ExecContext(ctx, s.db)
+	res, err := stmt.ExecContext(ctx, s.conn(ctx))
 	if err != nil {
 		if isSQLiteOneSystemViolation(err) {
 			return &SystemProjectExistsError{OrgID: p.OrgID.String(), Slug: p.Slug}
@@ -138,7 +147,7 @@ func (s *sqliteStore) List(ctx context.Context, orgID uuid.UUID) ([]*Project, er
 		WHERE(s.table.OrgID.EQ(sqlite.String(orgID.String()))).
 		ORDER_BY(s.table.CreatedAt.ASC(), s.table.ID.ASC())
 	var rows []sqliteProjectRow
-	if err := stmt.QueryContext(ctx, s.db, &rows); err != nil {
+	if err := stmt.QueryContext(ctx, s.conn(ctx), &rows); err != nil {
 		return nil, fmt.Errorf("project.sqlite.List: %w", err)
 	}
 	out := make([]*Project, 0, len(rows))
@@ -160,7 +169,7 @@ func (s *sqliteStore) queryOne(ctx context.Context, cond sqlite.BoolExpression, 
 		WHERE(cond).
 		LIMIT(1)
 	var row sqliteProjectRow
-	if err := stmt.QueryContext(ctx, s.db, &row); err != nil {
+	if err := stmt.QueryContext(ctx, s.conn(ctx), &row); err != nil {
 		if errors.Is(err, qrm.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 			return nil, notFound
 		}

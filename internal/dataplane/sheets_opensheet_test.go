@@ -23,6 +23,7 @@ import (
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/gwerr"
 	"altalune.id/opensheet/internal/platform/authn"
+	"altalune.id/opensheet/internal/platform/ratelimit"
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/sheet"
 	"altalune.id/opensheet/internal/spreadsheet"
@@ -322,6 +323,7 @@ type rig struct {
 	caps          Capabilities
 	basePath      string
 	spreadsheetID uuid.UUID
+	publicLimit   func(*http.Request) error
 }
 
 func newRig() *rig {
@@ -373,19 +375,20 @@ func newRig() *rig {
 
 func (g *rig) handler() http.Handler {
 	return NewSheetHandler(SheetHandlerParams{
-		BasePath:   g.basePath,
-		Orgs:       g.orgs,
-		Projects:   g.projects,
-		Sheets:     g.sheets,
-		Reader:     g.reader,
-		Inspector:  g.inspector,
-		Purger:     g.purger,
-		Writer:     g.writer,
-		Tabs:       g.tabs,
-		Authz:      g.authz,
-		Caps:       g.caps,
-		DefaultTTL: 30 * time.Second,
-		Log:        slog.New(slog.DiscardHandler),
+		BasePath:    g.basePath,
+		Orgs:        g.orgs,
+		Projects:    g.projects,
+		Sheets:      g.sheets,
+		Reader:      g.reader,
+		Inspector:   g.inspector,
+		Purger:      g.purger,
+		Writer:      g.writer,
+		Tabs:        g.tabs,
+		Authz:       g.authz,
+		Caps:        g.caps,
+		DefaultTTL:  30 * time.Second,
+		PublicLimit: g.publicLimit,
+		Log:         slog.New(slog.DiscardHandler),
 	})
 }
 
@@ -685,6 +688,36 @@ func TestHandler_GetNeedsNoCredentialForAPublicSheet(t *testing.T) {
 	}
 	if len(g.authz.calls) != 0 {
 		t.Errorf("Authorize was called %d times for a public sheet, want 0", len(g.authz.calls))
+	}
+}
+
+// SECURITY: an anonymous read of a public sheet spends the caller's per-IP budget, so one client cannot drain the owner's Google quota.
+func TestHandler_PublicReadOverItsLimitIs429(t *testing.T) {
+	g := newRig()
+	g.sheets.ref.Visibility = sheet.VisibilityPublic
+	var asked int
+	g.publicLimit = func(*http.Request) error {
+		asked++
+		return &ratelimit.LimitedError{Rule: "public-read-ip", RetryAfter: 3 * time.Second}
+	}
+
+	for _, path := range []string{rowsPath, rowsPath + "/rows/42", rowsPath + "/capabilities"} {
+		rec := g.do(t, http.MethodGet, path, nil)
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("%s: status = %d, want 429; body=%s", path, rec.Code, rec.Body.String())
+		}
+		if rec.Header().Get("Retry-After") != "3" {
+			t.Errorf("%s: Retry-After = %q, want 3", path, rec.Header().Get("Retry-After"))
+		}
+	}
+	if asked != 3 {
+		t.Errorf("limit asked %d times, want 3", asked)
+	}
+	g.sheets.ref.Visibility = sheet.VisibilityKey
+	asked = 0
+	_ = g.do(t, http.MethodGet, rowsPath, nil)
+	if asked != 0 {
+		t.Errorf("a private sheet's read spent the public limit")
 	}
 }
 

@@ -82,7 +82,7 @@ type Server struct {
 	SpreadsheetSvc *SpreadsheetService
 	SheetSvc       *SheetService
 
-	Authn authn.Chain
+	Authn authn.Authenticator
 	// Resource is the control plane's protected resource, named in every 401 and 403 challenge; nil sends none.
 	Resource *tokens.Resource
 

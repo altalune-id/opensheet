@@ -21,6 +21,8 @@ const (
 	CodeUserInvalidName      = "USR005"
 	CodeUserEmailUnverified  = "USR006"
 	CodeUserIdentityConflict = "USR007"
+	CodeUserSuspended        = "USR008"
+	CodeUserStaffProtected   = "USR009"
 
 	CodeOrgNotFound          = "ORG001"
 	CodeOrgAlreadyExists     = "ORG002"
@@ -33,6 +35,7 @@ const (
 	CodeOrgSelfRemoval       = "ORG009"
 	CodeOrgOwnerRemoval      = "ORG010"
 	CodeOrgManagerRequired   = "ORG011"
+	CodeOrgChoiceRequired    = "ORG012"
 
 	CodeProjectNotFound        = "PRJ001"
 	CodeProjectAlreadyExists   = "PRJ002"
@@ -185,4 +188,14 @@ const (
 	CodeProjectGrantConflict   = "ROL011"
 	CodeProjectGrantEscalation = "ROL012"
 	CodeRoleLastOwner          = "ROL013"
+
+	CodeLimitReached = "LIM001"
+
+	CodeSupportReasonRequired = "SUP001"
+	CodeSupportVisitExpired   = "SUP002"
+	CodeSupportNotStaff       = "SUP003"
+	CodeSupportReadOnly       = "SUP004"
+	CodeSupportHidden         = "SUP005"
+
+	CodeRateLimited = "RTL001"
 )

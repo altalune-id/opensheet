@@ -60,6 +60,26 @@ type Principal struct {
 	LastProjectID   uuid.UUID
 	TermsAcceptedAt time.Time
 	IssuedAt        time.Time
+	// Notice is a message shown once after sign-in, then cleared.
+	Notice string `json:",omitempty"`
+	// Support is the staff member's open support visit, persisted with the console session. SECURITY: never proof of staff status; every request checks staff again.
+	Support *Support `json:",omitempty"`
+}
+
+// SupportTTL is how long a support visit lasts before it ends or is renewed.
+const SupportTTL = 60 * time.Minute
+
+// Support is a staff member's audited, read-only visit to one org.
+type Support struct {
+	OrgID   uuid.UUID
+	Reason  string
+	Until   time.Time
+	EventID uuid.UUID
+}
+
+// Live reports whether s admits orgID at now.
+func (s *Support) Live(orgID uuid.UUID, now time.Time) bool {
+	return s != nil && s.OrgID == orgID && now.Before(s.Until)
 }
 
 // Grant names the projects of OrgID a member reaches: every one when All, else ProjectIDs.

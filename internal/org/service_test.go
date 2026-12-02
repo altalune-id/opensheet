@@ -296,6 +296,14 @@ func (e *erroringStore) RemoveMember(ctx context.Context, o, u uuid.UUID) error 
 	return e.inner.RemoveMember(ctx, o, u)
 }
 
+func (e *erroringStore) CountCreatedBy(ctx context.Context, u uuid.UUID) (int64, error) {
+	return e.inner.CountCreatedBy(ctx, u)
+}
+
+func (e *erroringStore) IsStaff(ctx context.Context, u uuid.UUID) (bool, error) {
+	return e.inner.IsStaff(ctx, u)
+}
+
 func (e *erroringStore) LockOrg(ctx context.Context, o uuid.UUID) error {
 	return e.inner.LockOrg(ctx, o)
 }

@@ -177,6 +177,7 @@ type PageHeaderProps struct {
 	Title    string
 	Subtitle string
 	Eyebrow  string
+	Meta     templ.Component
 	Actions  templ.Component
 }
 

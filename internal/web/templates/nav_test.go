@@ -67,12 +67,12 @@ func TestNav_OrgEntriesGatedForMembers(t *testing.T) {
 		return out
 	}
 	manager := keys(orgNav(true))
-	want := []string{"overview", "projects", "members", "invites", "roles", "apikeys"}
+	want := []string{"overview", "projects", "members", "invites", "roles", "activity", "apikeys"}
 	if !slices.Equal(manager, want) {
 		t.Errorf("manager org nav = %v, want %v", manager, want)
 	}
 	member := keys(orgNav(false))
-	for _, k := range []string{"invites", "roles"} {
+	for _, k := range []string{"invites", "roles", "activity"} {
 		if slices.Contains(member, k) {
 			t.Errorf("member org nav lists %q", k)
 		}

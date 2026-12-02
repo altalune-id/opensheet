@@ -63,7 +63,7 @@ func (h *CredentialHandler) PostUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := h.Credentials.UploadServiceAccount(sc.req.Context(), name, raw); err != nil {
 		h.LogErr("web credential: upload", err)
-		h.writeSection(w, sc, templates.CredentialsView{Name: name, Error: uploadMessage(err), ErrorCode: ErrorRef(err)})
+		h.writeSection(w, sc, templates.CredentialsView{Name: name, Error: h.limitOr(sc.req.Context(), err, uploadMessage(err)), ErrorCode: ErrorRef(err)})
 		return
 	}
 	h.writeSection(w, sc, templates.CredentialsView{StoredUnverified: true})

@@ -31,6 +31,8 @@ type User struct {
 	TipsSeen        []string
 	LastProjectID   uuid.UUID
 	TermsAcceptedAt *time.Time
+	LastSignInAt    *time.Time
+	SuspendedAt     *time.Time
 	CreatedAt       time.Time
 }
 

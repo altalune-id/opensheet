@@ -15,7 +15,7 @@ func (h *APIKeyHandler) GetPersonalTokens(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	v, err := h.personalView(r, p, sid, r.URL.Query().Get("org"), nil, "", "")
+	v, err := h.personalView(r, p, sid, r.URL.Query().Get("org"), nil, keyFailure{})
 	if err != nil {
 		h.listFailed(w, r, err)
 		return
@@ -80,12 +80,12 @@ func formOrg(r *http.Request) string {
 	return r.PostForm.Get("org")
 }
 
-func (h *APIKeyHandler) personalView(r *http.Request, p session.Principal, sid, selected string, minted *templates.APIKeyMinted, errKind, code string) (templates.APIKeysView, error) {
+func (h *APIKeyHandler) personalView(r *http.Request, p session.Principal, sid, selected string, minted *templates.APIKeyMinted, fail keyFailure) (templates.APIKeysView, error) {
 	scopes, err := h.MemberOrgScopes(r, p, sid)
 	if err != nil {
 		return templates.APIKeysView{}, err
 	}
-	v := baseView(web.Path(h.Cfg.HTTP.BasePath, "/settings/tokens"), minted, errKind, code)
+	v := baseView(web.Path(h.Cfg.HTTP.BasePath, "/settings/tokens"), minted, fail)
 	v.Personal, v.HasGrant, v.CanManage = true, true, true
 	picked := pickedOrg(scopes, selected)
 	for _, sc := range scopes {
@@ -127,8 +127,8 @@ func pickedOrg(scopes []OrgScope, selected string) string {
 }
 
 func (h *APIKeyHandler) personalWriter(w http.ResponseWriter, sc OrgScope) listWriter {
-	return func(minted *templates.APIKeyMinted, errKind, code string) {
-		v, err := h.personalView(sc.req, sc.principal, sc.sid, sc.org.Slug, minted, errKind, code)
+	return func(minted *templates.APIKeyMinted, fail keyFailure) {
+		v, err := h.personalView(sc.req, sc.principal, sc.sid, sc.org.Slug, minted, fail)
 		if err != nil {
 			h.listFailed(w, sc.req, err)
 			return

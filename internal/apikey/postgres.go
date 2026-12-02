@@ -308,6 +308,10 @@ func (s *postgresStore) ListOrg(ctx context.Context) ([]*APIKey, error) {
 	return s.listWhere(ctx, "ListOrg", s.keys.Kind.EQ(postgres.String(string(KindOrg))))
 }
 
+func (s *postgresStore) ListOrgWide(ctx context.Context) ([]*APIKey, error) {
+	return s.listWhere(ctx, "ListOrgWide", s.keys.Kind.IN(postgres.String(string(KindOrg)), postgres.String(string(KindPersonal))))
+}
+
 func (s *postgresStore) ListPersonal(ctx context.Context, ownerID uuid.UUID) ([]*APIKey, error) {
 	return s.listWhere(ctx, "ListPersonal", s.keys.Kind.EQ(postgres.String(string(KindPersonal))).AND(s.keys.CreatedBy.EQ(postgres.UUID(ownerID))))
 }

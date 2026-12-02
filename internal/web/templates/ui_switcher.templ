@@ -1,6 +1,9 @@
 package templates
 
 import (
+	"slices"
+
+	"altalune.id/opensheet/internal/platform/config"
 	"altalune.id/opensheet/internal/web"
 	"altalune.id/opensheet/internal/web/icons"
 )
@@ -68,12 +71,7 @@ templ switcherList(d web.LayoutData) {
 			@switcherProject(d.ProjectPath(p.Slug, "/overview"), "folder", p.Name, false)
 		}
 		if canCreateProject(d) {
-			<li>
-				<a href={ templ.SafeURL(d.OrgPath("/projects/new")) }>
-					@icons.Icon("plus", "size-4")
-					{ d.Tr("nav.new_project") }
-				</a>
-			</li>
+			@newProjectMenuItem(d, d.Tr("nav.new_project"))
 		}
 		if len(d.OtherOrgs) > 0 {
 			<li class="menu-title mt-1.5 flex h-8 justify-center px-3 py-0 text-base-content/70">{ d.Tr("switcher.other_orgs") }</li>
@@ -99,15 +97,27 @@ templ switcherList(d web.LayoutData) {
 				</a>
 			</li>
 		}
-		if d.Caps.OrgCreation {
+		@newOrgMenuItem(d, d.Tr("nav.new_organization"))
+		if switcherShowsPlatform(d) {
 			<li>
-				<a href={ templ.SafeURL(d.Href("/orgs/new")) }>
-					@icons.Icon("plus", "size-4")
-					{ d.Tr("nav.new_organization") }
+				<a href={ templ.SafeURL(d.Href("/admin")) }>
+					@icons.Icon("lock", "size-4")
+					{ d.Tr("switcher.platform") }
 				</a>
 			</li>
 		}
 	</ul>
+}
+
+// NOTE: a hint only; /admin itself checks staff on every request.
+func switcherShowsPlatform(d web.LayoutData) bool {
+	if d.Caps.Mode != config.ModeCloud {
+		return false
+	}
+	if d.ActiveOrg != nil && d.ActiveOrg.System {
+		return true
+	}
+	return slices.ContainsFunc(d.OtherOrgs, func(o web.ActiveOrg) bool { return o.System })
 }
 
 templ switcherProject(href, icon, name string, active bool) {

@@ -99,11 +99,11 @@ func TestAuthzResolver_BindsOverOrgStore(t *testing.T) {
 	owner := uuid.New()
 	o := seedOrg(t, store, owner)
 
-	ctx, err := newAuthzResolver(store, fakes.NewRole()).Bind(context.Background(), session.Principal{UserID: owner, Source: session.SourceOIDC}, tenant.Context{OrgID: o.ID})
+	ctx, err := newAuthzResolver(store, fakes.NewRole(), nil).Bind(context.Background(), session.Principal{UserID: owner, Source: session.SourceOIDC}, tenant.Context{OrgID: o.ID})
 	require.NoError(t, err)
 	require.NoError(t, authz.Can(ctx, authz.RolesWrite))
 
-	_, err = newAuthzResolver(store, fakes.NewRole()).Bind(context.Background(), session.Principal{UserID: uuid.New(), Source: session.SourceOIDC}, tenant.Context{OrgID: o.ID})
+	_, err = newAuthzResolver(store, fakes.NewRole(), nil).Bind(context.Background(), session.Principal{UserID: uuid.New(), Source: session.SourceOIDC}, tenant.Context{OrgID: o.ID})
 	assert.True(t, authn.IsUnauthorizedError(err))
 }
 
@@ -123,7 +123,7 @@ func TestAssertOpensheetWiring_RequiresAuthzResolver(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "authz")
 
-	s.Authz = newAuthzResolver(fakes.NewOrg(), fakes.NewRole())
+	s.Authz = newAuthzResolver(fakes.NewOrg(), fakes.NewRole(), nil)
 	require.NoError(t, assertOpensheetWiring(s))
 }
 
@@ -141,7 +141,7 @@ func TestAuthzRoleSource_CustomRoleHoldsItsStoredPermissions(t *testing.T) {
 	assert.Equal(t, "custom", got)
 	assert.Equal(t, r.ID, roleID)
 
-	ctx, err := newAuthzResolver(store, roles).Bind(context.Background(), session.Principal{UserID: clerk, Source: session.SourceOIDC}, tenant.Context{OrgID: o.ID})
+	ctx, err := newAuthzResolver(store, roles, nil).Bind(context.Background(), session.Principal{UserID: clerk, Source: session.SourceOIDC}, tenant.Context{OrgID: o.ID})
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []authz.Permission{authz.SheetsRead, authz.CachePurge}, authz.Held(ctx))
 }

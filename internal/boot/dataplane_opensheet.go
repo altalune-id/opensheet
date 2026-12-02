@@ -14,6 +14,6 @@ func dataAuthorizer(cfg *config.Config, s *Services, verifier tokens.Verifier) (
 	if cfg.Tokens.Issuer == "" || err != nil {
 		return dataplane.NewCredentialAuthorizer(s.KeyAuthn, nil, s.Authz, scheme), ""
 	}
-	people := user.NewAuthenticator(tokens.NewAuthenticator(verifier, scheme), s.UserStore)
+	people := user.NewAuthenticator(tokens.NewAuthenticator(verifier, scheme), s.UserStore, user.WithSuspendedContact(cfg.Compliance.ContactEmail))
 	return dataplane.NewCredentialAuthorizer(s.KeyAuthn, people, s.Authz, scheme), resource.InvalidToken()
 }

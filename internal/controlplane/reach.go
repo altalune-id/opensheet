@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -11,6 +12,7 @@ import (
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/org"
 	"altalune.id/opensheet/internal/platform/authz"
+	"altalune.id/opensheet/internal/platform/ratelimit"
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/platform/tenant"
 	"altalune.id/opensheet/internal/project"
@@ -46,11 +48,69 @@ func bindOrg(ctx context.Context, rz *authz.Resolver, p session.Principal, tc te
 	if err != nil {
 		return nil, session.Principal{}, err
 	}
+	// SECURITY: charged only once the bind admits the principal, so naming another org never spends that org's budget.
+	if p.ActiveOrgID == uuid.Nil {
+		if err := ratelimit.ChargeOrg(bctx, tc.OrgID); err != nil {
+			return nil, session.Principal{}, err
+		}
+	}
 	return bctx, session.PrincipalFrom(bctx), nil
 }
 
 type orgLister interface {
 	List(ctx context.Context, userID uuid.UUID) ([]*org.Org, error)
+}
+
+// SECURITY: resolves the org an org-level read is scoped to: a key keeps its own org, a person names one of their memberships or has exactly one in play.
+func scopeToOrg(ctx context.Context, rz *authz.Resolver, orgs orgLister, orgQuery string) (context.Context, session.Principal, error) {
+	ctx, p, err := principal(ctx, rz)
+	if err != nil {
+		return nil, session.Principal{}, err
+	}
+	q := strings.TrimSpace(orgQuery)
+	if p.Source == session.SourceAPIKey || (q == "" && p.ActiveOrgID != uuid.Nil) {
+		return ctx, p, nil
+	}
+	memberships, err := orgs.List(ctx, p.UserID)
+	if err != nil {
+		return nil, session.Principal{}, err
+	}
+	o, err := pickListOrg(memberships, q)
+	if err != nil {
+		return nil, session.Principal{}, err
+	}
+	return bindOrg(ctx, rz, p, tenant.Context{OrgID: o.ID, UserID: p.UserID})
+}
+
+func pickListOrg(memberships []*org.Org, q string) (*org.Org, error) {
+	if id, err := uuid.Parse(q); err == nil {
+		for _, o := range memberships {
+			if o.ID == id {
+				return o, nil
+			}
+		}
+		return nil, &org.NotFoundError{ID: id.String()}
+	}
+	if q != "" {
+		for _, o := range memberships {
+			if o.Slug == q {
+				return o, nil
+			}
+		}
+		return nil, &org.NotFoundError{Slug: q}
+	}
+	switch len(memberships) {
+	case 0:
+		return nil, &org.NotFoundError{}
+	case 1:
+		return memberships[0], nil
+	}
+	slugs := make([]string, 0, len(memberships))
+	for _, o := range memberships {
+		slugs = append(slugs, o.Slug)
+	}
+	slices.Sort(slugs)
+	return nil, &OrgChoiceRequiredError{Orgs: slugs}
 }
 
 // SECURITY: the one place a handler turns a caller-supplied project id into a tenant scope; reach is decided by session.Principal alone.

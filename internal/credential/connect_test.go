@@ -111,6 +111,7 @@ type connectFixture struct {
 	secret   []byte
 	now      time.Time
 	unex     *int
+	options  []credential.ConnectOption
 }
 
 func newConnect(t *testing.T, resp tokenResponse, opts ...func(*connectFixture, *oauth2.Config)) *connectFixture {
@@ -142,6 +143,7 @@ func newConnect(t *testing.T, resp tokenResponse, opts ...func(*connectFixture, 
 		func() time.Time { return f.now },
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		unexpected,
+		f.options...,
 	)
 	return f
 }

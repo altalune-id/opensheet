@@ -96,6 +96,23 @@ func (f *APIKey) List(_ context.Context, projectID uuid.UUID) ([]*apikey.APIKey,
 }
 
 // ListOrg returns the org keys of the ctx's org. NOTE: the real store scopes by org, so the fake must too.
+func (f *APIKey) ListOrgWide(ctx context.Context) ([]*apikey.APIKey, error) {
+	tc, err := tenant.From(ctx)
+	if err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]*apikey.APIKey, 0, len(f.byID))
+	for _, k := range f.byID {
+		if k.Kind == apikey.KindProject || k.OrgID != tc.OrgID {
+			continue
+		}
+		out = append(out, cloneAPIKey(k))
+	}
+	return out, nil
+}
+
 func (f *APIKey) ListOrg(ctx context.Context) ([]*apikey.APIKey, error) {
 	tc, err := tenant.From(ctx)
 	if err != nil {

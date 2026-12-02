@@ -1,6 +1,7 @@
 package templates
 
 import (
+	"altalune.id/opensheet/internal/i18n"
 	"altalune.id/opensheet/internal/platform/authn"
 	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/web"
@@ -241,7 +242,11 @@ templ SheetPage(d web.LayoutData, v SheetView) {
 				{ d.Tr("nav.sheets") }
 			</a>
 			<header class="mt-1">
-				<h1 class="font-mono text-xl font-semibold break-all" dir="ltr">{ v.Slug }</h1>
+				if v.Slug != "" {
+					<h1 class="font-mono text-xl font-semibold break-all" dir="ltr">{ v.Slug }</h1>
+				} else {
+					<h1 class="text-xl font-semibold break-all">{ SheetTitle(d.Translator, v.Slug, v.ID) }</h1>
+				}
 				<p class="mt-1 text-sm text-base-content/70">{ v.SpreadsheetTitle }</p>
 			</header>
 		</div>
@@ -267,24 +272,12 @@ templ SheetPage(d web.LayoutData, v SheetView) {
 				</div>
 			</div>
 		</form>
-		@Card(CardProps{Title: d.Tr("sheets.endpoints_heading"), Description: d.Tr("sheets.endpoints_subtitle")}) {
-			<ul data-endpoints class="list min-w-0 rounded-box border border-base-300">
-				@endpointRow(d, v, "GET", v.DataURL, d.Tr("sheets.endpoint_rows"), authn.ScopeSheetsRead, false)
-				@endpointRow(d, v, "GET", v.DataURL+"/rows/$ROW_ID", d.Tr("sheets.endpoint_row_by_id"), authn.ScopeSheetsRead, false)
-				@endpointRow(d, v, "GET", v.DataURL+"/capabilities", d.Tr("sheets.endpoint_capabilities"), authn.ScopeSheetsRead, false)
-				@endpointRow(d, v, "POST", v.DataURL, d.Tr("sheets.endpoint_append"), authn.ScopeSheetsWrite, true)
-				@endpointRow(d, v, "POST", v.DataURL+"/rows", d.Tr("sheets.endpoint_create_row"), authn.ScopeSheetsWrite, true)
-				@endpointRow(d, v, "POST", v.DataURL+"/rows/batch", d.Tr("sheets.endpoint_create_rows"), authn.ScopeSheetsWrite, true)
-				@endpointRow(d, v, "PUT", v.DataURL+"/rows/$ROW_ID", d.Tr("sheets.endpoint_replace_row"), authn.ScopeSheetsWrite, true)
-				@endpointRow(d, v, "PATCH", v.DataURL+"/rows/$ROW_ID", d.Tr("sheets.endpoint_patch_row"), authn.ScopeSheetsWrite, true)
-				@endpointRow(d, v, "DELETE", v.DataURL+"/rows/$ROW_ID", d.Tr("sheets.endpoint_delete_row"), authn.ScopeSheetsWrite, true)
-				@endpointRow(d, v, "DELETE", v.DataURL+"/cache", d.Tr("sheets.endpoint_purge"), authn.ScopeCachePurge, false)
-			</ul>
-			if v.Public {
-				<p data-public-warning class="mt-2 text-xs text-error">{ d.Tr("sheets.public_warning") }</p>
-			} else {
-				<p class="mt-2 text-xs text-base-content/70">{ d.Tr("sheets.url_key_hint") }</p>
+		if v.Slug == "" {
+			@Card(CardProps{Title: d.Tr("sheets.endpoints_heading")}) {
+				<p class="text-sm text-base-content/70">{ d.Tr("sheets.redacted_endpoints") }</p>
 			}
+		} else {
+			@sheetEndpoints(d, v)
 		}
 		<section class="card min-w-0 border border-base-300 bg-base-100">
 			<div class="card-body min-w-0 gap-4 p-4 sm:p-6">
@@ -459,3 +452,33 @@ const (
 	dangerButton     = "btn btn-outline btn-error shrink-0 whitespace-nowrap lg:btn-sm"
 )
 
+
+templ sheetEndpoints(d web.LayoutData, v SheetView) {
+	@Card(CardProps{Title: d.Tr("sheets.endpoints_heading"), Description: d.Tr("sheets.endpoints_subtitle")}) {
+		<ul data-endpoints class="list min-w-0 rounded-box border border-base-300">
+			@endpointRow(d, v, "GET", v.DataURL, d.Tr("sheets.endpoint_rows"), authn.ScopeSheetsRead, false)
+			@endpointRow(d, v, "GET", v.DataURL+"/rows/$ROW_ID", d.Tr("sheets.endpoint_row_by_id"), authn.ScopeSheetsRead, false)
+			@endpointRow(d, v, "GET", v.DataURL+"/capabilities", d.Tr("sheets.endpoint_capabilities"), authn.ScopeSheetsRead, false)
+			@endpointRow(d, v, "POST", v.DataURL, d.Tr("sheets.endpoint_append"), authn.ScopeSheetsWrite, true)
+			@endpointRow(d, v, "POST", v.DataURL+"/rows", d.Tr("sheets.endpoint_create_row"), authn.ScopeSheetsWrite, true)
+			@endpointRow(d, v, "POST", v.DataURL+"/rows/batch", d.Tr("sheets.endpoint_create_rows"), authn.ScopeSheetsWrite, true)
+			@endpointRow(d, v, "PUT", v.DataURL+"/rows/$ROW_ID", d.Tr("sheets.endpoint_replace_row"), authn.ScopeSheetsWrite, true)
+			@endpointRow(d, v, "PATCH", v.DataURL+"/rows/$ROW_ID", d.Tr("sheets.endpoint_patch_row"), authn.ScopeSheetsWrite, true)
+			@endpointRow(d, v, "DELETE", v.DataURL+"/rows/$ROW_ID", d.Tr("sheets.endpoint_delete_row"), authn.ScopeSheetsWrite, true)
+			@endpointRow(d, v, "DELETE", v.DataURL+"/cache", d.Tr("sheets.endpoint_purge"), authn.ScopeCachePurge, false)
+		</ul>
+		if v.Public {
+			<p data-public-warning class="mt-2 text-xs text-error">{ d.Tr("sheets.public_warning") }</p>
+		} else {
+			<p class="mt-2 text-xs text-base-content/70">{ d.Tr("sheets.url_key_hint") }</p>
+		}
+	}
+}
+
+// SheetTitle names a sheet by its slug, or by a short id while a support visit hides the slug.
+func SheetTitle(tr *i18n.Translator, slug, id string) string {
+	if slug != "" {
+		return slug
+	}
+	return tr.T("sheets.redacted_title", "ID", id[:min(8, len(id))])
+}

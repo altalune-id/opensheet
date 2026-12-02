@@ -87,6 +87,11 @@ func New(
 	}, nil
 }
 
+// ConnectedBy reports whether actor connected c; the nil id never did.
+func (c *Credential) ConnectedBy(actor uuid.UUID) bool {
+	return actor != uuid.Nil && actor == c.AuthorizedByUserID
+}
+
 // Valid reports whether k is a known kind.
 func (k Kind) Valid() bool {
 	return k == KindServiceAccount || k == KindGoogleOAuth

@@ -12,6 +12,8 @@ import (
 
 	"altalune.id/opensheet/gworkspace"
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/limits"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/platform/sealer"
 	"altalune.id/opensheet/internal/platform/tenant"
@@ -26,6 +28,8 @@ type ConnectWorkflow struct {
 	now        func() time.Time
 	log        *slog.Logger
 	unexpected apperror.UnexpectedFunc
+	limit      limiter
+	audit      audit.Recording
 }
 
 // NewConnectWorkflow binds the workflow to its dependencies; a nil now defaults to time.Now in UTC.
@@ -37,11 +41,12 @@ func NewConnectWorkflow(
 	now func() time.Time,
 	log *slog.Logger,
 	unexpected apperror.UnexpectedFunc,
+	opts ...ConnectOption,
 ) *ConnectWorkflow {
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	return &ConnectWorkflow{
+	w := &ConnectWorkflow{
 		store:      store,
 		sealer:     sl,
 		connector:  connector,
@@ -50,6 +55,11 @@ func NewConnectWorkflow(
 		log:        log.With("module", "credential"),
 		unexpected: unexpected,
 	}
+	w.limit.store = store
+	for _, opt := range opts {
+		opt(w)
+	}
+	return w
 }
 
 // Start returns the Google consent URL, carrying a signed state that binds the grant to one org, project and user.
@@ -155,7 +165,11 @@ func (w *ConnectWorkflow) Complete(ctx context.Context, code, rawState string, u
 			span.RecordError(rotateErr)
 			return nil, rotateErr
 		}
-		return w.save(ctx, existing)
+		return w.save(ctx, existing, func(ctx context.Context, c *Credential) error {
+			return w.audit.Do(ctx, func(ctx context.Context) (audit.Event, error) {
+				return credentialEvent("credential.reconnected", c), w.store.Save(ctx, c)
+			})
+		})
 	}
 	fresh, err := New(id, st.OrgID, st.ProjectID, st.UserID,
 		connectName(id, grant.AccountEmail), KindGoogleOAuth, grant.AccountEmail, sealed)
@@ -163,7 +177,9 @@ func (w *ConnectWorkflow) Complete(ctx context.Context, code, rawState string, u
 		span.RecordError(err)
 		return nil, err
 	}
-	return w.save(ctx, fresh)
+	return w.save(ctx, fresh, func(ctx context.Context, c *Credential) error {
+		return w.limit.saveNew(ctx, c, w.audit, "credential.connected")
+	})
 }
 
 // ConnectTarget is what a verified connect state names: the tenant the grant is for, the user who started it and where to return.
@@ -214,9 +230,9 @@ func (w *ConnectWorkflow) existing(
 	return nil, nil
 }
 
-func (w *ConnectWorkflow) save(ctx context.Context, c *Credential) (*Credential, error) {
-	if err := w.store.Save(ctx, c); err != nil {
-		if IsAlreadyExistsError(err) {
+func (w *ConnectWorkflow) save(ctx context.Context, c *Credential, save func(context.Context, *Credential) error) (*Credential, error) {
+	if err := save(ctx, c); err != nil {
+		if IsAlreadyExistsError(err) || limits.IsReachedError(err) {
 			return nil, err
 		}
 		return nil, w.unexpected(ctx, "credential.Connect.Complete: save", err,

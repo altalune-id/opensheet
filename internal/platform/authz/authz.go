@@ -164,3 +164,9 @@ func ReachesProject(ctx context.Context, orgID, projectID uuid.UUID) bool {
 	pr, bound := boundPrincipal(ctx)
 	return bound && pr.ReachesProject(orgID, projectID)
 }
+
+// SupportVisit reports whether ctx is bound for a staff support visit: read-only, and Google user data never leaves the server. SECURITY: the one test every Google read and every Google-data view goes through.
+func SupportVisit(ctx context.Context) bool {
+	tc, err := tenant.From(ctx)
+	return err == nil && tc.ReadOnly
+}

@@ -1,0 +1,95 @@
+package templates
+
+import (
+	"time"
+
+	"altalune.id/opensheet/internal/web"
+)
+
+type ActivityRow struct {
+	Actor      string
+	ActorKind  string
+	ActionKey  string
+	Target     string
+	TargetKey  string
+	Reason     string
+	LimitKey   string
+	LimitValue string
+	OccurredAt time.Time
+}
+
+type ActivityView struct {
+	Rows     []ActivityRow
+	NextHref string
+}
+
+templ ActivityPage(d web.LayoutData, v ActivityView) {
+	<section>
+		@PageHeader(d, PageHeaderProps{Title: d.Tr("activity.title"), Subtitle: d.Tr("activity.subtitle")})
+		@ActivityList(d, v)
+	</section>
+}
+
+templ ActivityLayout(d web.LayoutData, v ActivityView) {
+	@Layout(web.WithContent(d, ActivityPage(d, v)))
+}
+
+templ ActivityList(d web.LayoutData, v ActivityView) {
+	if len(v.Rows) == 0 {
+		@EmptyState(d, EmptyStateProps{Icon: "clock", Title: d.Tr("activity.empty")})
+	} else {
+		@ListShell(d, "activity-list", nil) {
+			for _, a := range v.Rows {
+				@ListRow(d, nil) {
+					<div class="list-col-grow min-w-0 flex-1">
+						<p class="truncate text-sm font-medium text-base-content">
+							switch a.ActorKind {
+								case "staff":
+									<span class="inline-flex items-center gap-2"><span class="badge badge-sm badge-warning">{ d.Tr("activity.actor_staff") }</span>{ a.Actor }</span>
+								case "api_key":
+									{ d.Tr("activity.actor_api_key") }
+								case "system":
+									{ d.Tr("activity.actor_system") }
+								default:
+									{ a.Actor }
+							}
+						</p>
+						<p class="truncate text-xs text-base-content/70">
+							<span>{ d.Tr(a.ActionKey) }</span>
+							if a.TargetKey != "" {
+								{ " · " }{ d.Tr(a.TargetKey) }
+							}
+							if a.LimitKey != "" {
+								{ " · " }{ d.Tr(a.LimitKey) }
+								if a.LimitValue != "" {
+									{ ": " }<bdi>{ activityLimitValue(d, a.LimitValue) }</bdi>
+								}
+							}
+							if a.Target != "" {
+								{ " · " }<bdi>{ a.Target }</bdi>
+							}
+							if a.Reason != "" {
+								{ " · " }{ a.Reason }
+							}
+						</p>
+					</div>
+					<span class="shrink-0 text-xs text-base-content/70">
+						@Time(d, a.OccurredAt)
+					</span>
+				}
+			}
+		}
+		if v.NextHref != "" {
+			<div class="mt-4 flex justify-center">
+				<a href={ templ.SafeURL(v.NextHref) } class={ ButtonClass(ButtonGhost) }>{ d.Tr("activity.older") }</a>
+			</div>
+		}
+	}
+}
+
+func activityLimitValue(d web.LayoutData, v string) string {
+	if v == "unlimited" {
+		return d.Tr("activity.limit_unlimited")
+	}
+	return v
+}

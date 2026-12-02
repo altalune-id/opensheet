@@ -33,9 +33,14 @@ func (h *ProjectHandler) GetList(w http.ResponseWriter, r *http.Request) {
 		h.ErrorPage(w, r, http.StatusInternalServerError, "List failed", "Could not load projects.", err)
 		return
 	}
+	canCreate := holds(r, authz.ProjectsWrite)
+	var blocked string
+	if canCreate {
+		blocked, _ = h.limitBlocked(r, h.Projects.CreateAllowed(r.Context(), o.ID), "web project: create allowed")
+	}
 	Render(w, r, templates.ProjectsLayout(
 		h.LayoutForOrg(r, "Projects", o.Slug, "projects"),
-		templates.ProjectsView{OrgSlug: o.Slug, Projects: projectSummaries(items), CanCreate: holds(r, authz.ProjectsWrite)},
+		templates.ProjectsView{OrgSlug: o.Slug, Projects: projectSummaries(items), CanCreate: canCreate, CreateBlocked: blocked},
 	))
 }
 
@@ -50,10 +55,10 @@ func (h *ProjectHandler) GetNew(w http.ResponseWriter, r *http.Request) {
 		h.refuseRole(w, r, "projects.create_managers_only")
 		return
 	}
-	Render(w, r, templates.ProjectNewLayout(
-		h.LayoutForOrg(r, "Create project", o.Slug, "projects"),
-		templates.ProjectNewView{OrgSlug: o.Slug, Slug: slugs.Generate()},
-	))
+	v := templates.ProjectNewView{OrgSlug: o.Slug, Slug: slugs.Generate()}
+	v.Error, v.ErrorCode = h.limitBlocked(r, h.Projects.CreateAllowed(r.Context(), o.ID), "web project: create allowed")
+	v.Blocked = v.Error != ""
+	Render(w, r, templates.ProjectNewLayout(h.LayoutForOrg(r, "Create project", o.Slug, "projects"), v))
 }
 
 // PostCreate handles POST /orgs/{org}/projects.
@@ -80,16 +85,19 @@ func (h *ProjectHandler) PostCreate(w http.ResponseWriter, r *http.Request) {
 			h.refuseRole(w, r, "projects.create_managers_only", err)
 			return
 		}
-		msg := err.Error()
+		msg, status := err.Error(), http.StatusOK
 		if project.IsAlreadyExistsError(err) {
 			msg = "Slug is already taken."
+		}
+		if limitMsg, ok := h.limitMessage(r.Context(), err); ok {
+			msg, status = limitMsg, http.StatusUnprocessableEntity
 		}
 		if slug == "" {
 			slug = slugs.Generate()
 		}
-		Render(w, r, templates.ProjectNewLayout(
+		RenderStatus(w, r, status, templates.ProjectNewLayout(
 			h.LayoutForOrg(r, "Create project", o.Slug, "projects"),
-			templates.ProjectNewView{OrgSlug: o.Slug, Slug: slug, Name: name, Error: msg, ErrorCode: ErrorRef(err)},
+			templates.ProjectNewView{OrgSlug: o.Slug, Slug: slug, Name: name, Error: msg, ErrorCode: ErrorRef(err), Blocked: status == http.StatusUnprocessableEntity},
 		))
 		return
 	}

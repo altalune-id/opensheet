@@ -218,7 +218,7 @@ func TestTime_SetsDatetimeAndTitle(t *testing.T) {
 	d := uiData()
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	html := render(t, Time(d, at))
-	assert.Contains(t, html, `<time datetime="2026-01-02T03:04:05Z" title="2 Jan 2026 03:04 UTC">`)
+	assert.Contains(t, html, `<time datetime="2026-01-02T03:04:05Z" title="2 Jan 2026 03:04 UTC" data-local-title>`)
 	assert.Contains(t, html, "time.on_date")
 }
 

@@ -247,3 +247,26 @@ func TestOIDCLogin_OnboardUnexpectedRoutes(t *testing.T) {
 		t.Error("unexpected func not invoked")
 	}
 }
+
+func TestOIDCLogin_SignupRequiredKeepsNotice(t *testing.T) {
+	t.Parallel()
+	refused := errors.New("signup required")
+	o := auth.NewOIDCLogin(
+		func(_ context.Context, c auth.EnsureClaims) (*auth.UserRef, bool, error) {
+			return &auth.UserRef{ID: uuid.New(), Email: c.Email}, false, nil
+		},
+		func(_ context.Context, req auth.OnboardRequest) (auth.OnboardResult, error) {
+			return auth.OnboardResult{OrgID: uuid.New(), Notice: "Couldn't join Acme in " + req.Locale}, refused
+		},
+		newTestLogger(),
+		noopUnexpected(),
+		auth.WithSignupRequired(func(err error) bool { return errors.Is(err, refused) }),
+	)
+	p, err := o.Execute(context.Background(), auth.OIDCClaims{Issuer: "iss", Subject: "sub", Email: "a@b.co", EmailVerified: true})
+	if err != nil {
+		t.Fatalf("a refused auto-accept must not fail sign-in: %v", err)
+	}
+	if p.Notice != "Couldn't join Acme in " || p.ActiveOrgID != uuid.Nil {
+		t.Fatalf("want the notice and no active org, got notice %q org %v", p.Notice, p.ActiveOrgID)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel"
 
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/platform/capabilities"
 	"altalune.id/opensheet/internal/platform/session"
@@ -32,6 +33,14 @@ type Service struct {
 	perms      Permissions
 	projects   Projects
 	onRemoved  []MemberRemovedFunc
+	limits     Limiter
+	staff      Staff
+	audit      audit.Recording
+}
+
+// WithAudit records member, role, grant and rename changes through r, in the change's transaction.
+func WithAudit(r audit.Recording) Option {
+	return func(s *Service) { s.audit = r }
 }
 
 // Projects lists the projects of an org, so a grant names only real projects of that org.
@@ -226,19 +235,27 @@ func (s *Service) createWithSlug(ctx context.Context, req CreateRequest, chosen 
 	}
 	// SECURITY: orgs and memberships are scoped by the org's own id, so the new row's scope is the only one RLS accepts — never the caller's active org.
 	ctx = tenant.Into(ctx, tenant.Context{OrgID: o.ID, UserID: req.OwnerID})
-	if err := s.store.Save(ctx, o); err != nil {
-		if IsAlreadyExistsError(err) {
-			return nil, err
-		}
-		return nil, s.unexpected(ctx, "org.Create: Save", fmt.Errorf("org.Create: Save: %w", err), "slug", chosen)
-	}
-
 	m, err := NewMembership(o.ID, req.OwnerID, RoleOwner)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.SaveMembership(ctx, m); err != nil {
-		return nil, s.unexpected(ctx, "org.Create: SaveMembership", fmt.Errorf("org.Create: SaveMembership: %w", err), "org_id", o.ID.String(), "user_id", req.OwnerID.String())
+	err = s.uow(ctx, func(ctx context.Context) error {
+		if err := s.checkCreatorLimits(ctx, req.OwnerID, req.Name); err != nil {
+			return err
+		}
+		if err := s.store.Save(ctx, o); err != nil {
+			if IsAlreadyExistsError(err) {
+				return err
+			}
+			return s.unexpected(ctx, "org.Create: Save", fmt.Errorf("org.Create: Save: %w", err), "slug", chosen)
+		}
+		if err := s.store.SaveMembership(ctx, m); err != nil {
+			return s.unexpected(ctx, "org.Create: SaveMembership", fmt.Errorf("org.Create: SaveMembership: %w", err), "org_id", o.ID.String(), "user_id", req.OwnerID.String())
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return o, nil
 }
@@ -275,11 +292,18 @@ func (s *Service) Rename(ctx context.Context, id uuid.UUID, name string) (*Org, 
 	if o.System {
 		return nil, &SystemProtectedError{Op: "rename", OrgID: id.String(), Resource: "org"}
 	}
+	from := o.Name
 	if err := o.Rename(name); err != nil {
 		return nil, err
 	}
-	if err := s.store.Save(ctx, o); err != nil {
-		return nil, s.unexpected(ctx, "org.Rename: Save", fmt.Errorf("org.Rename: Save: %w", err), "org_id", id.String())
+	err = s.audit.Do(ctx, func(ctx context.Context) (audit.Event, error) {
+		if err := s.store.Save(ctx, o); err != nil {
+			return audit.Event{}, s.unexpected(ctx, "org.Rename: Save", fmt.Errorf("org.Rename: Save: %w", err), "org_id", id.String())
+		}
+		return audit.Event{Action: "org.renamed", TargetKind: "org", TargetID: id.String(), Detail: map[string]string{"from_name": from, "to_name": o.Name}}, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return o, nil
 }
@@ -303,8 +327,14 @@ func (s *Service) AddMember(ctx context.Context, orgID, userID uuid.UUID, role R
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.SaveMembership(ctx, m); err != nil {
-		return nil, s.unexpected(ctx, "org.AddMember: SaveMembership", fmt.Errorf("org.AddMember: SaveMembership: %w", err), "org_id", orgID.String(), "user_id", userID.String())
+	err = s.audit.Do(tenant.WithOrg(ctx, orgID), func(ctx context.Context) (audit.Event, error) {
+		if err := s.store.SaveMembership(ctx, m); err != nil {
+			return audit.Event{}, s.unexpected(ctx, "org.AddMember: SaveMembership", fmt.Errorf("org.AddMember: SaveMembership: %w", err), "org_id", orgID.String(), "user_id", userID.String())
+		}
+		return audit.Event{Action: "member.added", TargetKind: "user", TargetID: userID.String(), Detail: map[string]string{"role": string(role)}}, nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return m, nil
 }
@@ -329,6 +359,10 @@ func (s *Service) RemoveMember(ctx context.Context, orgID, userID uuid.UUID) err
 		if err := s.removable(ctx, orgID, userID); err != nil {
 			return err
 		}
+		m, err := s.store.MembershipOf(ctx, orgID, userID)
+		if err != nil {
+			return s.unexpected(ctx, "org.RemoveMember: MembershipOf", err, "org_id", orgID.String(), "user_id", userID.String())
+		}
 		// SECURITY: hooks run in the unit of work after the locked check, so a refused removal revokes nothing and a failed revoke keeps the member.
 		for _, fn := range s.onRemoved {
 			if err := fn(ctx, orgID, userID); err != nil {
@@ -341,7 +375,7 @@ func (s *Service) RemoveMember(ctx context.Context, orgID, userID uuid.UUID) err
 			}
 			return s.unexpected(ctx, "org.RemoveMember", fmt.Errorf("org.RemoveMember: %w", err), "org_id", orgID.String(), "user_id", userID.String())
 		}
-		return nil
+		return s.record(ctx, audit.Event{Action: "member.removed", TargetKind: "user", TargetID: userID.String(), Detail: map[string]string{"role": roleLabel(m.Role, m.RoleID)}})
 	})
 }
 
@@ -410,7 +444,8 @@ func (s *Service) SetRole(ctx context.Context, orgID, userID uuid.UUID, role Rol
 		if err := s.store.SaveMembership(ctx, &updated); err != nil {
 			return s.unexpected(ctx, "org.SetRole: save", err, "org_id", orgID.String(), "user_id", userID.String())
 		}
-		return nil
+		return s.record(ctx, audit.Event{Action: "member.role_changed", TargetKind: "user", TargetID: userID.String(),
+			Detail: map[string]string{"from_role": roleLabel(m.Role, m.RoleID), "to_role": roleLabel(role, roleID)}})
 	})
 }
 
@@ -684,7 +719,7 @@ func (s *Service) SetProjectGrant(ctx context.Context, orgID, userID uuid.UUID, 
 			}
 			return s.unexpected(ctx, "org.SetProjectGrant: save", err, "org_id", orgID.String(), "user_id", userID.String())
 		}
-		return nil
+		return s.record(ctx, audit.Event{Action: "member.grant_changed", TargetKind: "user", TargetID: userID.String(), Detail: map[string]string{"projects": grantLabel(g)}})
 	})
 }
 
@@ -736,4 +771,26 @@ func (s *Service) inOrg(ctx context.Context, orgID uuid.UUID, g ProjectGrant) er
 		return s.unexpected(ctx, "org.SetProjectGrant: projects", err, "org_id", orgID.String())
 	}
 	return g.InOrg(ids)
+}
+
+func (s *Service) record(ctx context.Context, e audit.Event) error {
+	return s.audit.Do(ctx, func(context.Context) (audit.Event, error) { return e, nil })
+}
+
+func roleLabel(r Role, roleID uuid.UUID) string {
+	if r == RoleCustom {
+		return string(r) + ":" + roleID.String()
+	}
+	return string(r)
+}
+
+func grantLabel(g ProjectGrant) string {
+	if g.All {
+		return "all"
+	}
+	ids := make([]string, 0, len(g.ProjectIDs))
+	for _, id := range g.ProjectIDs {
+		ids = append(ids, id.String())
+	}
+	return strings.Join(ids, ",")
 }

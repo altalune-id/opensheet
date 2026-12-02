@@ -13,6 +13,8 @@ import (
 	"altalune.id/opensheet/gworkspace/gsheet"
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/gwerr"
+	"altalune.id/opensheet/internal/limits"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/platform/tenant"
 )
@@ -34,6 +36,23 @@ type Service struct {
 	clients     gsheet.Factory
 	writeTokens TokenSources
 	writers     gsheet.WriterFactory
+	guard       BindGuard
+	uow         tenant.UnitOfWork
+	limits      limits.Checker
+	audit       audit.Recording
+}
+
+// BindGuard refuses a credential the caller may not bind: one outside the caller's project, another person's Google account, or another person's service account when the caller lacks credentials:manage.
+type BindGuard interface {
+	CheckBind(ctx context.Context, credentialID uuid.UUID) (foreign bool, err error)
+}
+
+// Option configures a Service.
+type Option func(*Service)
+
+// WithBindGuard checks every credential Register, Rebind and Provision bind; without it binding needs credentials:manage.
+func WithBindGuard(g BindGuard) Option {
+	return func(s *Service) { s.guard = g }
 }
 
 // NewService binds the service to its dependencies. NOTE: tokens and writeTokens are separate so a read stays read-scoped; only writeTokens is pinned to gsheet.ScopeReadWrite.
@@ -45,8 +64,9 @@ func NewService(
 	clients gsheet.Factory,
 	writeTokens TokenSources,
 	writers gsheet.WriterFactory,
+	opts ...Option,
 ) *Service {
-	return &Service{
+	s := &Service{
 		store:       store,
 		log:         log.With("module", "spreadsheet"),
 		unexpected:  unexpected,
@@ -54,7 +74,12 @@ func NewService(
 		clients:     clients,
 		writeTokens: writeTokens,
 		writers:     writers,
+		uow:         func(ctx context.Context, fn func(ctx context.Context) error) error { return fn(ctx) },
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Register records a Google document in the caller's project, bound to one credential, once the credential can read it.
@@ -80,16 +105,33 @@ func (s *Service) Register(ctx context.Context, credentialID uuid.UUID, googleFi
 		span.RecordError(err)
 		return nil, err
 	}
+	foreign, err := s.checkBind(ctx, credentialID)
+	if err != nil {
+		span.RecordError(err)
+		return nil, err
+	}
+	if err := s.registerAllowed(ctx, tc); err != nil {
+		span.RecordError(err)
+		return nil, err
+	}
 	if _, err := s.tabs(ctx, sp, "spreadsheet.Register"); err != nil {
 		span.RecordError(err)
 		return nil, err
 	}
-	if saveErr := s.save(ctx, tc, sp, "spreadsheet.Register: save"); saveErr != nil {
+	if saveErr := s.saveNew(ctx, tc, sp, "spreadsheet.Register: save", bindEvents(sp, foreign)...); saveErr != nil {
 		span.RecordError(saveErr)
 		return nil, saveErr
 	}
 	span.SetAttributes(attribute.String("spreadsheet.id", sp.ID.String()))
 	return sp, nil
+}
+
+// SECURITY: runs before any Google call, so a refused credential mints no token. Without a guard every bind counts as another person's.
+func (s *Service) checkBind(ctx context.Context, credentialID uuid.UUID) (bool, error) {
+	if s.guard == nil {
+		return true, authz.Can(ctx, authz.CredentialsManage)
+	}
+	return s.guard.CheckBind(ctx, credentialID)
 }
 
 func (s *Service) save(ctx context.Context, tc tenant.Context, sp *Spreadsheet, situation string) error {
@@ -124,7 +166,7 @@ func (s *Service) List(ctx context.Context) ([]*Spreadsheet, error) {
 		return nil, s.unexpected(ctx, "spreadsheet.List: list", err,
 			"org_id", tc.OrgID, "project_id", tc.ProjectID)
 	}
-	return out, nil
+	return redacted(ctx, out...), nil
 }
 
 // ByID returns the identified document when it belongs to the caller's project.
@@ -138,7 +180,7 @@ func (s *Service) ByID(ctx context.Context, id uuid.UUID) (*Spreadsheet, error) 
 		span.RecordError(err)
 		return nil, err
 	}
-	return sp, nil
+	return redacted(ctx, sp)[0], nil
 }
 
 // ByGoogleFileID returns the document registered in the caller's project under fileID.
@@ -164,7 +206,7 @@ func (s *Service) ByGoogleFileID(ctx context.Context, fileID string) (*Spreadshe
 		return nil, s.unexpected(ctx, "spreadsheet.ByGoogleFileID: lookup", err,
 			"org_id", tc.OrgID, "project_id", tc.ProjectID)
 	}
-	return sp, nil
+	return redacted(ctx, sp)[0], nil
 }
 
 // Retitle renames the identified document in the caller's project.
@@ -200,13 +242,26 @@ func (s *Service) Rebind(ctx context.Context, id, credentialID uuid.UUID) (*Spre
 		span.RecordError(err)
 		return nil, err
 	}
+	foreign := false
+	if credentialID != sp.CredentialID {
+		if foreign, err = s.checkBind(ctx, credentialID); err != nil {
+			span.RecordError(err)
+			return nil, err
+		}
+	}
 	if err := sp.Rebind(credentialID); err != nil {
 		span.RecordError(err)
 		return nil, err
 	}
-	if err := s.store.Save(ctx, sp); err != nil {
-		span.RecordError(err)
-		return nil, s.unexpected(ctx, "spreadsheet.Rebind: save", err, "spreadsheet_id", id)
+	err = s.recorded(ctx, func(ctx context.Context) error {
+		if err := s.store.Save(ctx, sp); err != nil {
+			span.RecordError(err)
+			return s.unexpected(ctx, "spreadsheet.Rebind: save", err, "spreadsheet_id", id)
+		}
+		return nil
+	}, bindEvents(sp, foreign)...)
+	if err != nil {
+		return nil, err
 	}
 	return sp, nil
 }
@@ -231,10 +286,20 @@ func (s *Service) SetWritable(ctx context.Context, id uuid.UUID, writable bool) 
 			return nil, err
 		}
 	}
+	var events []audit.Event
+	if writable != sp.Writable {
+		events = append(events, writesEvent(sp.ID, sp.ProjectID, writable))
+	}
 	sp.SetWritable(writable)
-	if err := s.store.Save(ctx, sp); err != nil {
-		span.RecordError(err)
-		return nil, s.unexpected(ctx, "spreadsheet.SetWritable: save", err, "spreadsheet_id", id)
+	err = s.recorded(ctx, func(ctx context.Context) error {
+		if err := s.store.Save(ctx, sp); err != nil {
+			span.RecordError(err)
+			return s.unexpected(ctx, "spreadsheet.SetWritable: save", err, "spreadsheet_id", id)
+		}
+		return nil
+	}, events...)
+	if err != nil {
+		return nil, err
 	}
 	return sp, nil
 }

@@ -4,14 +4,20 @@ package org_test
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
 
+	apperrorv1 "altalune.id/opensheet/gen/go/apperror/v1"
+	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/org"
+	"altalune.id/opensheet/internal/platform/capabilities"
 	"altalune.id/opensheet/internal/platform/config"
 	"altalune.id/opensheet/internal/platform/db"
 	"altalune.id/opensheet/internal/platform/tenant"
@@ -131,4 +137,37 @@ func TestPostgres_MembershipRoundTrip(t *testing.T) {
 	require.NoError(t, store.RemoveMember(ctx, o.ID, tc.UserID))
 	_, err = store.MembershipOf(ctx, o.ID, tc.UserID)
 	assert.True(t, org.IsMembershipMissingError(err) || org.IsNotFoundError(err), "want missing, got %T: %v", err, err)
+}
+
+func TestOrgCreate_MembershipFailureRollsBackOrgPostgres(t *testing.T) {
+	h := pgtest.New(t)
+	sqlDB := h.OpenDB(t)
+	cfg := config.Defaults()
+	cfg.DB.Driver = "postgres"
+	cfg.DB.DSN = h.DSN
+	cfg.DB.Schema = h.Schema
+	cfg.DB.AllowBypassRLS = true
+	require.NoError(t, schema.MigrateUp(t.Context(), sqlDB, cfg))
+
+	dbCfg := db.DBConfig{Driver: db.DriverPostgres, Schema: h.Schema, TablePrefix: cfg.DB.TablePrefix}
+	pool := db.Pool{W: sqlDB, R: sqlDB}
+	pc := tenant.NewPgConn(sqlDB)
+	unexpected := func(_ context.Context, msg string, cause error, _ ...any) *apperror.AppError {
+		return apperror.New("opensheet.unexpected", msg, codes.Internal, &apperrorv1.ErrorDetail{Code: "opensheet.unexpected"}).WithCause(cause)
+	}
+	svc := org.NewService(failingMembershipStore{org.NewStore(dbCfg, pool, pc)}, capabilities.Capabilities{OrgCreation: true},
+		slog.New(slog.NewTextHandler(io.Discard, nil)), unexpected, tenant.NewUnitOfWork(dbCfg, pool, pc))
+
+	ownerID := uuid.New()
+	_, err := sqlDB.ExecContext(t.Context(),
+		"INSERT INTO "+cfg.DB.TablePrefix+"users (id, email, name, avatar_url, is_admin, created_at, updated_at) VALUES ($1, $2, '', '', false, now(), now())",
+		ownerID, ownerID.String()+"@x.co")
+	require.NoError(t, err)
+
+	_, err = svc.Create(t.Context(), org.CreateRequest{Slug: "acme", Name: "Acme", OwnerID: ownerID})
+	require.Error(t, err)
+
+	var n int
+	require.NoError(t, sqlDB.QueryRowContext(t.Context(), "SELECT count(*) FROM "+cfg.DB.TablePrefix+"orgs WHERE slug = 'acme'").Scan(&n))
+	require.Zero(t, n, "the org row must roll back with its failed membership")
 }

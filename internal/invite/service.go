@@ -13,6 +13,7 @@ import (
 
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/org"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/platform/tenant"
 	"altalune.id/opensheet/internal/role"
@@ -30,6 +31,7 @@ type Service struct {
 	perms      Permissions
 	members    Members
 	projects   org.Projects
+	audit      audit.Recording
 	log        *slog.Logger
 	unexpected apperror.UnexpectedFunc
 }
@@ -244,12 +246,14 @@ func (s *Service) Revoke(ctx context.Context, id uuid.UUID) error {
 	if inv.OrgID != tc.OrgID {
 		return &NotFoundError{ID: id.String()}
 	}
-	if err := s.store.Delete(ctx, id); err != nil {
-		span.RecordError(err)
-		if IsNotFoundError(err) {
-			return err
+	return s.audit.Do(ctx, func(ctx context.Context) (audit.Event, error) {
+		if err := s.store.Delete(ctx, id); err != nil {
+			span.RecordError(err)
+			if IsNotFoundError(err) {
+				return audit.Event{}, err
+			}
+			return audit.Event{}, s.unexpected(ctx, "invite.Revoke: delete", fmt.Errorf("invite.Revoke: delete: %w", err), "invite_id", id)
 		}
-		return s.unexpected(ctx, "invite.Revoke: delete", fmt.Errorf("invite.Revoke: delete: %w", err), "invite_id", id)
-	}
-	return nil
+		return inviteEvent("invite.revoked", inv), nil
+	})
 }

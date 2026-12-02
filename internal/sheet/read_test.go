@@ -24,6 +24,9 @@ import (
 	"altalune.id/opensheet/gworkspace"
 	"altalune.id/opensheet/gworkspace/gsheet"
 	"altalune.id/opensheet/internal/apperror"
+	"altalune.id/opensheet/internal/platform/authz"
+	"altalune.id/opensheet/internal/platform/ratelimit"
+	"altalune.id/opensheet/internal/platform/tenant"
 	"altalune.id/opensheet/internal/sheet"
 	"altalune.id/opensheet/internal/testutil/fakes"
 )
@@ -1076,5 +1079,116 @@ func TestReadWorkflow_Load_DriftWithNothingCachedStillServesTheTab(t *testing.T)
 	}
 	if h.rows.ReplaceCount() != 0 {
 		t.Error("a drifted refresh replaced the projected rows")
+	}
+}
+
+// SECURITY: a cached snapshot needs no token, so the read refuses a support visit itself, before the cache.
+func TestReadWorkflow_SupportVisitRefusedBeforeCache(t *testing.T) {
+	h := newReadHarness(t, harnessOpts{})
+	sh, _ := h.seed(t, "Q1", sheet.VisibilityKey, 0)
+	h.snaps.Seed(sheet.SnapshotKey{SheetID: sh.ID, Tab: "Q1"}, sheet.Snapshot{
+		ETag: "cached-etag", FetchedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour), Payload: []byte(twoRowJSON),
+	})
+	ctx := tenant.Into(t.Context(), tenant.Context{OrgID: sh.OrgID, ProjectID: sh.ProjectID, ReadOnly: true})
+	_, err := h.wf.Rows(ctx, sh)
+	if !authz.IsSupportHiddenError(err) {
+		t.Fatalf("want *authz.SupportHiddenError, got %T: %v", err, err)
+	}
+}
+
+func TestGoogleBudget_CacheHitNotCounted(t *testing.T) {
+	h := newReadHarness(t, harnessOpts{})
+	sh, _ := h.seed(t, "Q1", sheet.VisibilityKey, time.Minute)
+	if _, err := h.wf.Rows(t.Context(), sh); err != nil {
+		t.Fatalf("first read: %v", err)
+	}
+	asked := len(h.toks.AskedIDs())
+	for range 5 {
+		got, err := h.wf.Rows(t.Context(), sh)
+		if err != nil || !got.Cached {
+			t.Fatalf("cached read = cached:%v err:%v", got.Cached, err)
+		}
+	}
+	if n := len(h.toks.AskedIDs()); n != asked {
+		t.Fatalf("token sources asked %d times after cache hits, want %d: a cache hit must not reach the Google budget", n, asked)
+	}
+}
+
+// SECURITY: a fresh cache answers a first-tab sheet without asking Google which tab is first, so cache hits never spend the Google budget.
+func TestReadWorkflow_EmptyTabFreshCacheMakesNoGoogleCall(t *testing.T) {
+	h := newReadHarness(t, harnessOpts{})
+	sh, _ := h.seed(t, "", sheet.VisibilityKey, time.Minute)
+	if _, err := h.wf.Rows(t.Context(), sh); err != nil {
+		t.Fatalf("first read: %v", err)
+	}
+	asked := len(h.toks.AskedIDs())
+	_, meta := h.google.counts()
+	got, err := h.wf.Rows(t.Context(), sh)
+	if err != nil || !got.Cached {
+		t.Fatalf("second read = cached:%v err:%v", got.Cached, err)
+	}
+	if n := len(h.toks.AskedIDs()); n != asked {
+		t.Errorf("token sources asked %d times, want %d", n, asked)
+	}
+	if _, m := h.google.counts(); m != meta {
+		t.Errorf("metadata calls = %d, want %d", m, meta)
+	}
+}
+
+func TestReadWorkflow_BudgetRefusalServesStale(t *testing.T) {
+	h := newReadHarness(t, harnessOpts{})
+	sh, _ := h.seed(t, "Q1", sheet.VisibilityKey, 0)
+	h.snaps.Seed(sheet.SnapshotKey{SheetID: sh.ID, Tab: "Q1"}, sheet.Snapshot{
+		ETag:      "stale-etag",
+		FetchedAt: time.Now().UTC().Add(-2 * time.Hour),
+		ExpiresAt: time.Now().UTC().Add(-time.Hour),
+		Payload:   []byte(`[{"name":"old"}]`),
+	})
+	h.toks.Err = &ratelimit.LimitedError{Rule: "google-org", RetryAfter: time.Second}
+
+	got, err := h.wf.Rows(t.Context(), sh)
+	if err != nil {
+		t.Fatalf("Rows err = %v, want the stale snapshot served", err)
+	}
+	if !got.Stale || got.ETag != "stale-etag" {
+		t.Errorf("Stale/ETag = %v/%q, want true/stale-etag", got.Stale, got.ETag)
+	}
+}
+
+func TestReadWorkflow_BudgetRefusalWithNoSnapshotIsLimited(t *testing.T) {
+	h := newReadHarness(t, harnessOpts{})
+	sh, _ := h.seed(t, "Q1", sheet.VisibilityKey, 0)
+	h.toks.Err = &ratelimit.LimitedError{Rule: "google-org", RetryAfter: time.Second}
+	if _, err := h.wf.Rows(t.Context(), sh); !ratelimit.IsLimitedError(err) {
+		t.Fatalf("err = %v, want *LimitedError", err)
+	}
+}
+
+// SECURITY: concurrent misses on one tab spend the Google budget once, inside the shared load.
+func TestReadWorkflow_ConcurrentMissesSpendTheBudgetOnce(t *testing.T) {
+	h := newReadHarness(t, harnessOpts{})
+	sh, _ := h.seed(t, "Q1", sheet.VisibilityKey, 0)
+	release := make(chan struct{})
+	h.google.blockOn(release)
+
+	const n = 20
+	entered := make(chan struct{}, n)
+	var wg sync.WaitGroup
+	for range n {
+		wg.Go(func() {
+			entered <- struct{}{}
+			_, _ = h.wf.Rows(t.Context(), sh)
+		})
+	}
+	for range n {
+		<-entered
+	}
+	// NOTE: widened so every follower reaches singleflight while the leader is in flight.
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	wg.Wait()
+
+	if ids := h.toks.AskedIDs(); len(ids) != 1 {
+		t.Fatalf("token sources asked %d times for %d concurrent misses, want 1", len(ids), n)
 	}
 }

@@ -55,7 +55,7 @@ func (h *WelcomeHandler) PostWelcome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	retTo := SanitizeReturnTo(r.PostForm.Get("return_to"))
-	askAccept := h.Cfg.Compliance.RequireAcceptance
+	askAccept := needsTerms(p, h.TermsUpdatedAt, h.Cfg.Compliance.RequireAcceptance)
 	askName := strings.TrimSpace(p.Name) == ""
 
 	if askAccept && r.PostForm.Get("accept_terms") != "1" {
@@ -70,7 +70,9 @@ func (h *WelcomeHandler) PostWelcome(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := h.Users.Rename(r.Context(), p.UserID, name); err != nil {
 			h.LogErr("welcome: rename", err)
-			Render(w, r, templates.WelcomeLayout(h.Base(r, "Welcome"), h.view(p, retTo, "Could not save your name.")))
+			v := h.view(p, retTo, "Could not save your name.")
+			v.ServerError = true
+			Render(w, r, templates.WelcomeLayout(h.Base(r, "Welcome"), v))
 			return
 		}
 		p.Name = name
@@ -78,7 +80,9 @@ func (h *WelcomeHandler) PostWelcome(w http.ResponseWriter, r *http.Request) {
 	if askAccept {
 		if err := h.Users.AcceptTerms(r.Context(), p.UserID); err != nil {
 			h.LogErr("welcome: accept terms", err)
-			Render(w, r, templates.WelcomeLayout(h.Base(r, "Welcome"), h.view(p, retTo, "Could not record your acceptance.")))
+			v := h.view(p, retTo, "Could not record your acceptance.")
+			v.ServerError = true
+			Render(w, r, templates.WelcomeLayout(h.Base(r, "Welcome"), v))
 			return
 		}
 		p.TermsAcceptedAt = time.Now().UTC()
@@ -90,28 +94,39 @@ func (h *WelcomeHandler) PostWelcome(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *WelcomeHandler) needsWelcome(p session.Principal) bool {
-	if h.Cfg.Compliance.RequireAcceptance && p.TermsAcceptedAt.IsZero() {
+	if needsTerms(p, h.TermsUpdatedAt, h.Cfg.Compliance.RequireAcceptance) {
 		return true
 	}
 	return strings.TrimSpace(p.Name) == ""
 }
 
+func needsTerms(p session.Principal, since time.Time, required bool) bool {
+	if !required {
+		return false
+	}
+	return p.TermsAcceptedAt.IsZero() || p.TermsAcceptedAt.Before(since)
+}
+
 func (h *WelcomeHandler) view(p session.Principal, retTo, errMsg string) templates.WelcomeView {
 	terms, privacy := h.legalURLs()
-	return templates.WelcomeView{
+	v := templates.WelcomeView{
 		Email:          p.Email,
 		Name:           p.Name,
 		AskDisplayName: strings.TrimSpace(p.Name) == "",
-		AskAccept:      h.Cfg.Compliance.RequireAcceptance && p.TermsAcceptedAt.IsZero(),
+		AskAccept:      needsTerms(p, h.TermsUpdatedAt, h.Cfg.Compliance.RequireAcceptance),
 		TermsURL:       terms,
 		PrivacyURL:     privacy,
 		ReturnTo:       retTo,
 		Error:          errMsg,
 	}
+	if v.AskAccept && !p.TermsAcceptedAt.IsZero() {
+		v.TermsChangedOn = h.TermsUpdatedAt.Format("2 Jan 2006")
+	}
+	return v
 }
 
-// WelcomeGate redirects signed-in users to /welcome when compliance requires acceptance and their session's TermsAcceptedAt is zero.
-func WelcomeGate(basePath string, requireAcceptance bool) func(http.Handler) http.Handler {
+// WelcomeGate redirects signed-in users to /welcome while compliance requires acceptance and they have not accepted, or accepted before termsUpdatedAt; a zero date gates first acceptance only.
+func WelcomeGate(basePath string, requireAcceptance bool, termsUpdatedAt time.Time) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if !requireAcceptance {
@@ -127,7 +142,7 @@ func WelcomeGate(basePath string, requireAcceptance bool) func(http.Handler) htt
 				next.ServeHTTP(w, r)
 				return
 			}
-			if !p.TermsAcceptedAt.IsZero() {
+			if InSupportVisit(p) || !needsTerms(p, termsUpdatedAt, requireAcceptance) {
 				next.ServeHTTP(w, r)
 				return
 			}

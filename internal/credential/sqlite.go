@@ -12,6 +12,7 @@ import (
 	"github.com/go-jet/jet/v2/sqlite"
 	"github.com/google/uuid"
 
+	pdb "altalune.id/opensheet/internal/platform/db"
 	sqliteent "altalune.id/opensheet/internal/platform/db/entity/sqlite"
 	"altalune.id/opensheet/internal/platform/tenant"
 )
@@ -23,6 +24,14 @@ type sqliteStore struct {
 
 func newSQLiteStore(db *sql.DB, tablePrefix string) *sqliteStore {
 	return &sqliteStore{db: db, table: sqliteent.NewCredentials(tablePrefix)}
+}
+
+// NOTE: enrolls in the caller's unit of work, so a read or save never waits on the writer that unit holds.
+func (s *sqliteStore) conn(ctx context.Context) qrm.DB {
+	if tx, ok := pdb.CurrentTx(ctx); ok {
+		return tx
+	}
+	return s.db
 }
 
 type sqliteCredentialRow struct {
@@ -111,7 +120,7 @@ func (s *sqliteStore) Save(ctx context.Context, c *Credential) error {
 				s.table.UpdatedAt.SET(sqlite.String(updatedAt)),
 			).WHERE(s.table.OrgID.EQ(sqlite.String(tc.OrgID.String()))),
 		)
-	res, err := stmt.ExecContext(ctx, s.db)
+	res, err := stmt.ExecContext(ctx, s.conn(ctx))
 	if err != nil {
 		if isSQLiteUniqueViolation(err) {
 			return &AlreadyExistsError{Name: c.Name}
@@ -139,7 +148,7 @@ func (s *sqliteStore) ByID(ctx context.Context, id uuid.UUID) (*Credential, erro
 			AND(s.table.OrgID.EQ(sqlite.String(tc.OrgID.String())))).
 		LIMIT(1)
 	var row sqliteCredentialRow
-	if qErr := stmt.QueryContext(ctx, s.db, &row); qErr != nil {
+	if qErr := stmt.QueryContext(ctx, s.conn(ctx), &row); qErr != nil {
 		if errors.Is(qErr, qrm.ErrNoRows) || errors.Is(qErr, sql.ErrNoRows) {
 			return nil, &NotFoundError{ID: id.String()}
 		}
@@ -162,7 +171,7 @@ func (s *sqliteStore) List(ctx context.Context, orgID, projectID uuid.UUID) ([]*
 			AND(s.table.ProjectID.EQ(sqlite.String(projectID.String())))).
 		ORDER_BY(s.table.CreatedAt.DESC(), s.table.ID.DESC())
 	var rows []sqliteCredentialRow
-	if qErr := stmt.QueryContext(ctx, s.db, &rows); qErr != nil {
+	if qErr := stmt.QueryContext(ctx, s.conn(ctx), &rows); qErr != nil {
 		return nil, fmt.Errorf("credential.sqlite.List: %w", qErr)
 	}
 	out := make([]*Credential, 0, len(rows))
@@ -184,7 +193,7 @@ func (s *sqliteStore) Delete(ctx context.Context, id uuid.UUID) error {
 	stmt := s.table.DELETE().
 		WHERE(s.table.ID.EQ(sqlite.String(id.String())).
 			AND(s.table.OrgID.EQ(sqlite.String(tc.OrgID.String()))))
-	res, execErr := stmt.ExecContext(ctx, s.db)
+	res, execErr := stmt.ExecContext(ctx, s.conn(ctx))
 	if execErr != nil {
 		if isSQLiteForeignKeyViolation(execErr) {
 			return &InUseError{ID: id.String()}

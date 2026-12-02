@@ -30,7 +30,7 @@ Worked example: `blog_list` and `blog_publish` in `api/blog/v1/blog.proto`.
   to the principal's `ActiveProjectID`, then runs the same `scopeToProject` check, so the fallback
   narrows and never re-targets. A principal carrying no active project fails with `PRJ005`, whose
   message tells the caller to run `project_list` first.
-- **Org-scoped tool** (`member_list`) — the `projectId` argument and its check disappear. The tool acts on `ActiveOrgID` alone, so it takes an `org`-level scope and an org-wide read is the blast radius of one delegated token.
+- **Org-scoped tool** (`member_list`) — the `projectId` argument and its check disappear. `scopeToOrg` picks the org: a key keeps its own; a person takes the optional `org` argument (slug or id) from their memberships only, and a person in several orgs who names none fails with `ORG012`, which lists their org slugs. The tool takes an `org`-level scope, so an org-wide read is the blast radius of one delegated token.
 - **Not tenant-scoped** — nothing enters a scope, and a tenant-scoped store call fails with `tenant: missing context`.
 - A token's org comes from the local user's membership, never from the token — the verifier reads no org claim and `internal/user/authn.go` resolves it. Pinned by `TestMCP_JWTResolvesItsTenantFromMembership`.
 

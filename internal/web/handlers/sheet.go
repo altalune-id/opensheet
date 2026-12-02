@@ -113,7 +113,7 @@ func (h *SheetHandler) PostCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := h.Sheets.Create(sc.req.Context(), create); err != nil {
 		h.LogErr("web sheet: create", err)
-		in.Error, in.ErrorCode = publishMessage(i18n.TranslatorFrom(sc.req.Context()), err), ErrorRef(err)
+		in.Error, in.ErrorCode = h.limitOr(sc.req.Context(), err, publishMessage(i18n.TranslatorFrom(sc.req.Context()), err)), ErrorRef(err)
 		in.FixIDColumnPath = h.fixIDColumnPath(err, sprdID, in.Tab)
 		h.writeSection(w, sc, in)
 		return
@@ -147,6 +147,8 @@ func (h *SheetHandler) PostFixIDColumn(w http.ResponseWriter, r *http.Request) {
 	h.writeSection(w, sc, in)
 }
 
+//i18n:use sheets.redacted_title
+
 // GetShow renders one published sheet.
 func (h *SheetHandler) GetShow(w http.ResponseWriter, r *http.Request) {
 	sc, sh, ok := h.requireSheet(w, r)
@@ -154,7 +156,7 @@ func (h *SheetHandler) GetShow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	Render(w, sc.req, templates.SheetLayout(
-		h.LayoutForProject(sc.req, sh.Slug, sc.org.Slug, sc.project, "sheets"),
+		h.LayoutForProject(sc.req, templates.SheetTitle(i18n.TranslatorFrom(sc.req.Context()), sh.Slug, sh.ID.String()), sc.org.Slug, sc.project, "sheets"),
 		h.detail(sc, sh, ""),
 	))
 }
@@ -375,7 +377,7 @@ func (h *SheetHandler) publishRow(sc ProjectScope, sp *spreadsheet.Spreadsheet, 
 	})
 	if err != nil {
 		h.LogErr("web sheet: bulk create", err)
-		row.Failure, row.FailureCode = publishMessage(i18n.TranslatorFrom(sc.req.Context()), err), ErrorRef(err)
+		row.Failure, row.FailureCode = h.limitOr(sc.req.Context(), err, publishMessage(i18n.TranslatorFrom(sc.req.Context()), err)), ErrorRef(err)
 		return
 	}
 	row.Published, row.Created, row.SheetID, row.SheetURL = true, true, sh.ID.String(), h.dataURL(sc, sh)
@@ -511,7 +513,7 @@ func (h *SheetHandler) renderDetail(w http.ResponseWriter, sc ProjectScope, sh *
 	view := h.detail(sc, sh, failure)
 	view.ErrorCode = ErrorRef(cause)
 	Render(w, sc.req, templates.SheetLayout(
-		h.LayoutForProject(sc.req, sh.Slug, sc.org.Slug, sc.project, "sheets"),
+		h.LayoutForProject(sc.req, templates.SheetTitle(i18n.TranslatorFrom(sc.req.Context()), sh.Slug, sh.ID.String()), sc.org.Slug, sc.project, "sheets"),
 		view,
 	))
 }

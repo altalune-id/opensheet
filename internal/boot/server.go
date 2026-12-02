@@ -22,19 +22,23 @@ import (
 	"altalune.id/opensheet/internal/auth"
 	"altalune.id/opensheet/internal/controlplane"
 	"altalune.id/opensheet/internal/invite"
+	"altalune.id/opensheet/internal/limits"
 	"altalune.id/opensheet/internal/onboard"
 	"altalune.id/opensheet/internal/org"
 	"altalune.id/opensheet/internal/platform"
+	"altalune.id/opensheet/internal/platform/audit"
 	"altalune.id/opensheet/internal/platform/capabilities"
 	"altalune.id/opensheet/internal/platform/config"
 	"altalune.id/opensheet/internal/platform/db"
 	"altalune.id/opensheet/internal/platform/notify"
 	"altalune.id/opensheet/internal/platform/outbox"
 	"altalune.id/opensheet/internal/platform/queue"
+	"altalune.id/opensheet/internal/platform/ratelimit/memory"
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/platform/tenant"
 	"altalune.id/opensheet/internal/platform/tokens"
 	"altalune.id/opensheet/internal/project"
+	"altalune.id/opensheet/internal/role"
 	"altalune.id/opensheet/internal/todo"
 	"altalune.id/opensheet/internal/user"
 	"altalune.id/opensheet/internal/web"
@@ -72,6 +76,9 @@ type Server struct {
 	Onboards *onboard.Service
 	APIKeys  *apikey.Service
 	Webhooks *webhook.Service
+	Limits   *limits.Service
+	Roles    *role.Service
+	Audit    *audit.Recorder
 
 	opensheetServices
 
@@ -175,22 +182,24 @@ func BootServer(ctx context.Context, cfg *config.Config, opts ...Option) (*Serve
 
 	outboxWaker := outbox.NewWaker()
 	kernel := &platform.Kernel{
-		Pool:        pool,
-		PgConn:      pgConn,
-		Log:         log,
-		Reporter:    reporter,
-		Sessions:    sessions,
-		Sealer:      sl,
-		Verifier:    verifier,
-		Mail:        mail,
-		AltAuth:     altAuth,
-		StateSecret: stateSecret,
-		Tracer:      tp.Tracer("altalune.id/opensheet"),
-		Meter:       mp.Meter("altalune.id/opensheet"),
-		Notify:      sinks,
-		Nano:        nanoid.New,
-		Caps:        caps,
-		Outbox:      outbox.WakeOnEnqueue(outbox.NewStore(cfg.DB, pool, pgConn), outboxWaker),
+		Pool:         pool,
+		PgConn:       pgConn,
+		Log:          log,
+		Reporter:     reporter,
+		Sessions:     sessions,
+		Sealer:       sl,
+		Verifier:     verifier,
+		Mail:         mail,
+		AltAuth:      altAuth,
+		StateSecret:  stateSecret,
+		Tracer:       tp.Tracer("altalune.id/opensheet"),
+		Meter:        mp.Meter("altalune.id/opensheet"),
+		Notify:       sinks,
+		Nano:         nanoid.New,
+		Caps:         caps,
+		Outbox:       outbox.WakeOnEnqueue(outbox.NewStore(cfg.DB, pool, pgConn), outboxWaker),
+		RateLimit:    memory.New(0, memory.WithLogger(log)),
+		AuthFailures: memory.New(0, memory.WithLogger(log), memory.WithFailOpen(), memory.WithName("ratelimit.authfail.janitor")),
 	}
 	for _, s := range sinks {
 		if c, ok := s.(io.Closer); ok {
@@ -226,7 +235,7 @@ func BootServer(ctx context.Context, cfg *config.Config, opts ...Option) (*Serve
 		abort()
 		return nil, err
 	}
-	svcs.opensheetServices, err = buildOpensheetServices(cfg, kernel, caps, svcs.Authz)
+	svcs.opensheetServices, err = buildOpensheetServices(cfg, kernel, caps, svcs.Authz, svcs.Limits, svcs.audited)
 	if err != nil {
 		abort()
 		return nil, err
@@ -262,6 +271,8 @@ func BootServer(ctx context.Context, cfg *config.Config, opts ...Option) (*Serve
 
 	sup := worker.New(log)
 	sup.Register(svcs.APIKeyUsage)
+	sup.Register(kernel.RateLimit)
+	sup.Register(kernel.AuthFailures)
 	dispatch := o.dispatch
 	if dispatch.IdlePoll <= 0 {
 		dispatch.IdlePoll = cfg.Outbox.IdlePoll
@@ -390,6 +401,9 @@ func BootServer(ctx context.Context, cfg *config.Config, opts ...Option) (*Serve
 		Auth:               svcs.Auth,
 		Users:              svcs.Users,
 		Orgs:               svcs.Orgs,
+		Limits:             svcs.Limits,
+		Roles:              svcs.Roles,
+		Audit:              svcs.Audit,
 		Projects:           svcs.Projects,
 		Todos:              svcs.Todos,
 		Invites:            svcs.Invites,

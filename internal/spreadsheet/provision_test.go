@@ -25,7 +25,10 @@ type googleRecorder struct {
 	mu          sync.Mutex
 	creates     []string
 	headers     []string
+	deletes     []string
 	failHeaders int
+	failDelete  bool
+	onCreate    func()
 }
 
 func (g *googleRecorder) server(t *testing.T) *httptest.Server {
@@ -37,7 +40,20 @@ func (g *googleRecorder) server(t *testing.T) *httptest.Server {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodPost && r.URL.Path == "/v4/spreadsheets" {
 			g.creates = append(g.creates, string(body))
+			if g.onCreate != nil {
+				g.onCreate()
+			}
 			_, _ = io.WriteString(w, `{"spreadsheetId":"NEWFILE"}`)
+			return
+		}
+		if r.Method == http.MethodDelete {
+			g.deletes = append(g.deletes, r.URL.Path)
+			if g.failDelete {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = io.WriteString(w, `{"error":{"code":403,"message":"denied"}}`)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		g.headers = append(g.headers, r.URL.Path+" "+string(body))
@@ -63,6 +79,14 @@ type fakePublisher struct {
 	published map[string]spreadsheet.PublishedSheet
 	failOnce  map[string]bool
 	calls     []string
+	allowed   func(n int64) error
+}
+
+func (p *fakePublisher) PublishAllowed(_ context.Context, n int64) error {
+	if p.allowed == nil {
+		return nil
+	}
+	return p.allowed(n)
 }
 
 func (p *fakePublisher) Publish(_ context.Context, spreadsheetID uuid.UUID, tab, slug string) (spreadsheet.PublishedSheet, error) {
@@ -97,7 +121,7 @@ type provisionRig struct {
 	tc     tenant.Context
 }
 
-func newProvisionRig(t *testing.T) *provisionRig {
+func newProvisionRig(t *testing.T, opts ...spreadsheet.Option) *provisionRig {
 	t.Helper()
 	g := &provisionRig{
 		store:  fakes.NewSpreadsheet(),
@@ -107,7 +131,7 @@ func newProvisionRig(t *testing.T) *provisionRig {
 	}
 	g.ctx, g.tc = tenantCtx(t)
 	srv := g.google.server(t)
-	svc, _ := newWriteSvc(t, g.store, g.tokens, writerFactoryFor(t, srv.URL))
+	svc, _ := newWriteSvc(t, g.store, g.tokens, writerFactoryFor(t, srv.URL), append([]spreadsheet.Option{spreadsheet.WithBindGuard(connectedByCaller{})}, opts...)...)
 	unexpected := func(_ context.Context, _ string, err error, _ ...any) *apperror.AppError {
 		return apperror.New(apperror.CodeUnexpectedError, err.Error(), codes.Internal,
 			&apperrorv1.ErrorDetail{Code: apperror.CodeUnexpectedError}).WithCause(err)
@@ -116,6 +140,10 @@ func newProvisionRig(t *testing.T) *provisionRig {
 		slog.New(slog.DiscardHandler), unexpected)
 	return g
 }
+
+type connectedByCaller struct{}
+
+func (connectedByCaller) CheckBind(context.Context, uuid.UUID) (bool, error) { return false, nil }
 
 func validProvision(credentialID uuid.UUID) spreadsheet.ProvisionRequest {
 	return spreadsheet.ProvisionRequest{

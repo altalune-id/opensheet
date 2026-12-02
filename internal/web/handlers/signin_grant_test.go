@@ -27,7 +27,7 @@ func TestSignIn_DefaultProjectInsideGrant(t *testing.T) {
 	}
 	orgStore, projStore := fakes.NewOrg(), fakes.NewProject()
 	orgs := org.NewService(orgStore, capabilities.Capabilities{}, log, unexpected, fakes.UnitOfWork)
-	projects := project.NewService(projStore, log, unexpected)
+	projects := project.NewService(projStore, log, unexpected, fakes.UnitOfWork)
 
 	owner, member := uuid.New(), uuid.New()
 	o, err := org.NewOrg("acme", "Acme", owner)

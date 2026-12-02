@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"altalune.id/opensheet/internal/boot"
+	"altalune.id/opensheet/internal/platform/authn"
 	"altalune.id/opensheet/internal/platform/sealer"
 	"altalune.id/opensheet/internal/platform/tenant"
 	"altalune.id/opensheet/internal/user"
@@ -64,10 +65,15 @@ func TestBuildServices_AuthnChainHasBothAuthenticators(t *testing.T) {
 	if srv.API == nil {
 		t.Fatal("API server must be wired")
 	}
-	if got := len(srv.API.Authn); got != 2 {
-		t.Fatalf("authn chain length = %d, want 2", got)
+	throttled, ok := srv.API.Authn.(authn.Throttled)
+	if !ok {
+		t.Fatalf("authn = %T, want authn.Throttled around the chain", srv.API.Authn)
 	}
-	for i, a := range srv.API.Authn {
+	chain, ok := throttled.Next.(authn.Chain)
+	if !ok || len(chain) != 2 {
+		t.Fatalf("throttled authn wraps %T of length %d, want a chain of 2", throttled.Next, len(chain))
+	}
+	for i, a := range chain {
 		if a == nil {
 			t.Errorf("authn chain link %d is nil", i)
 		}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
@@ -18,6 +19,7 @@ import (
 	"altalune.id/opensheet/internal/org"
 	"altalune.id/opensheet/internal/platform/authn"
 	"altalune.id/opensheet/internal/platform/authz"
+	"altalune.id/opensheet/internal/platform/ratelimit"
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/platform/tenant"
 	"altalune.id/opensheet/internal/project"
@@ -56,7 +58,7 @@ func newBindFixture(t *testing.T) *bindFixture {
 	store := fakes.NewProject()
 	f := &bindFixture{
 		roles:    fakes.NewRoles(),
-		projects: project.NewService(store, log, reporter.Unexpected),
+		projects: project.NewService(store, log, reporter.Unexpected, fakes.UnitOfWork),
 		user:     uuid.New(),
 		orgA:     &org.Org{ID: uuid.New(), Slug: "orga", Name: "A"},
 		orgB:     &org.Org{ID: uuid.New(), Slug: "orgb", Name: "B"},
@@ -198,4 +200,36 @@ func TestWhoami_RemovedOwnerPersonalTokenRefused(t *testing.T) {
 
 	_, err := NewAuthService(f.rz, nil).Whoami(ctx, connect.NewRequest(&authv1.WhoamiRequest{}))
 	assert.True(t, authn.IsUnauthorizedError(err), "a removed owner's token gets no identity; got %v", err)
+}
+
+func chargesOn(ctx context.Context, err error) (context.Context, *[]uuid.UUID) {
+	charged := &[]uuid.UUID{}
+	return ratelimit.WithOrgCharge(ctx, func(_ context.Context, orgID uuid.UUID) error {
+		*charged = append(*charged, orgID)
+		return err
+	}), charged
+}
+
+// SECURITY: a person with no active org is charged in the org they bind to, so several memberships never skip the per-org bucket.
+func TestControlPlane_UntenantedBindChargesTheOrg(t *testing.T) {
+	f := newBindFixture(t)
+	ctx, charged := chargesOn(session.PrincipalInto(context.Background(), session.Principal{UserID: f.user, Source: session.SourceToken, Scopes: authn.AllScopes()}), nil)
+
+	_, _, err := scopeToOrg(ctx, f.rz, f.orgs, f.orgB.ID.String())
+	require.NoError(t, err)
+	assert.Equal(t, []uuid.UUID{f.orgB.ID}, *charged)
+
+	tenanted, tcharged := chargesOn(session.PrincipalInto(context.Background(), session.Principal{UserID: f.user, Source: session.SourceToken, ActiveOrgID: f.orgA.ID, Scopes: authn.AllScopes()}), nil)
+	_, _, err = principal(tenanted, f.rz)
+	require.NoError(t, err)
+	assert.Empty(t, *tcharged, "authentication already charged the active org")
+}
+
+func TestControlPlane_UntenantedBindOverOrgRateRefused(t *testing.T) {
+	f := newBindFixture(t)
+	refusal := &ratelimit.LimitedError{Rule: "api-org", RetryAfter: time.Second}
+	ctx, _ := chargesOn(session.PrincipalInto(context.Background(), session.Principal{UserID: f.user, Source: session.SourceToken, Scopes: authn.AllScopes()}), refusal)
+
+	_, _, err := scopeToOrg(ctx, f.rz, f.orgs, f.orgB.ID.String())
+	assert.True(t, ratelimit.IsLimitedError(err), "got %v", err)
 }

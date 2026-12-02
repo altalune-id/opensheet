@@ -56,6 +56,8 @@ func (s roleSvc) Create(ctx context.Context, name, description string, perms []a
 	return r, s.store.Save(ctx, r, 0)
 }
 
+func (s roleSvc) CreateAllowed(context.Context) error { return nil }
+
 func (s roleSvc) Update(ctx context.Context, id uuid.UUID, name, description string, perms []authz.Permission, ifVersion int64) (*role.Role, error) {
 	if err := authz.Can(ctx, authz.RolesWrite); err != nil {
 		return nil, err

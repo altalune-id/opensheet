@@ -28,6 +28,7 @@ type RoleService interface {
 	HeldBy(ctx context.Context) (map[uuid.UUID]int, error)
 	Get(ctx context.Context, id uuid.UUID) (*role.Role, error)
 	Create(ctx context.Context, name, description string, perms []authz.Permission) (*role.Role, error)
+	CreateAllowed(ctx context.Context) error
 	Update(ctx context.Context, id uuid.UUID, name, description string, perms []authz.Permission, ifVersion int64) (*role.Role, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 }
@@ -81,6 +82,9 @@ func (h *RoleHandler) renderList(w http.ResponseWriter, sc OrgScope, status int,
 		return
 	}
 	v := templates.RolesView{OrgSlug: o.Slug, StaffOrg: !allowed, CanEdit: allowed && holds(r, authz.RolesWrite), Error: errMsg, ErrorCode: errCode}
+	if v.CanEdit {
+		v.CreateBlocked, _ = h.limitBlocked(r, h.roles.CreateAllowed(r.Context()), "web role: create allowed")
+	}
 	for _, name := range []string{"owner", "admin", "member"} {
 		v.Builtins = append(v.Builtins, templates.BuiltinRoleRow{Name: name, Perms: len(authz.Builtin(name))})
 	}
@@ -101,6 +105,8 @@ func (h *RoleHandler) GetNew(w http.ResponseWriter, r *http.Request) {
 	}
 	v := templates.RoleEditView{OrgSlug: sc.org.Slug}
 	h.applyCopy(sc.req, &v, nil)
+	v.Error, v.ErrorCode = h.limitBlocked(sc.req, h.roles.CreateAllowed(sc.req.Context()), "web role: create allowed")
+	v.Blocked = v.Error != ""
 	h.renderEdit(w, sc, http.StatusOK, v)
 }
 
@@ -277,6 +283,11 @@ func (h *RoleHandler) refuseSave(w http.ResponseWriter, sc OrgScope, v templates
 	}
 	if role.IsNotFoundError(err) {
 		h.ErrorPage(w, r, http.StatusNotFound, "Not found", i18n.TranslatorFrom(r.Context()).T("roles.error_not_found"), err)
+		return
+	}
+	if msg, ok := h.limitMessage(r.Context(), err); ok {
+		v.Error, v.ErrorCode, v.Blocked = msg, ErrorRef(err), true
+		h.renderEdit(w, sc, http.StatusUnprocessableEntity, v)
 		return
 	}
 	status, msg, known := roleRefusal(r, err)

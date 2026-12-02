@@ -63,7 +63,7 @@ func newHarnessOpts(t *testing.T, p session.Principal, verr error) *harness {
 	keys := fakes.NewAPIKey()
 
 	orgSvc := org.NewService(orgs, capabilities.Capabilities{OrgCreation: true}, log, reporter.Unexpected, fakes.UnitOfWork)
-	projectSvc := project.NewService(projs, log, reporter.Unexpected)
+	projectSvc := project.NewService(projs, log, reporter.Unexpected, fakes.UnitOfWork)
 	todoSvc := todo.NewService(tds, log, reporter.Unexpected, &fakes.Queue{})
 
 	kernel := &platform.Kernel{

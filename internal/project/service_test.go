@@ -18,7 +18,7 @@ import (
 func newTestService(t *testing.T) (*project.Service, *fakes.Project) {
 	t.Helper()
 	store := fakes.NewProject()
-	return project.NewService(store, discardLog(), failOnUnexpected(t)), store
+	return project.NewService(store, discardLog(), failOnUnexpected(t), fakes.UnitOfWork), store
 }
 
 func discardLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -269,7 +269,7 @@ func TestService_Unexpected_Wraps(t *testing.T) {
 		}
 		return apperror.New(apperror.CodeUnexpectedError, "unexpected", 0)
 	}
-	svc := project.NewService(store, log, unexpected)
+	svc := project.NewService(store, log, unexpected, fakes.UnitOfWork)
 	ctx := tenantCtx(orgID, userID)
 	if _, err := svc.List(ctx, orgID); err == nil {
 		t.Fatal("expected error")

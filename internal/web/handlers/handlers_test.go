@@ -88,7 +88,7 @@ func newFixture(t *testing.T) *handlerFixture {
 	orgs := org.NewService(orgStore, caps, discardLogger(), passthroughUnexpected(), fakes.UnitOfWork)
 
 	projStore := fakes.NewProject()
-	projects := project.NewService(projStore, discardLogger(), passthroughUnexpected())
+	projects := project.NewService(projStore, discardLogger(), passthroughUnexpected(), fakes.UnitOfWork)
 
 	todoStore := fakes.NewTodo()
 	todos := todo.NewService(todoStore, discardLogger(), passthroughUnexpected(), &fakes.Queue{})
