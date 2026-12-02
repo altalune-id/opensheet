@@ -29,6 +29,9 @@ func Wrap(unexpected apperror.UnexpectedFunc) connect.UnaryInterceptorFunc {
 func Translate(ctx context.Context, err error, unexpected apperror.UnexpectedFunc) error {
 	ae, ok := apperror.AsAppError(err)
 	if !ok {
+		ae, ok = apperror.Deadline(err)
+	}
+	if !ok {
 		if unexpected != nil {
 			ae = unexpected(ctx, "api: unexpected", err)
 		} else {

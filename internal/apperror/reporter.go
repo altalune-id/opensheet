@@ -52,8 +52,11 @@ func NewReporter(log *slog.Logger, isProduction bool, opts ...ReporterOption) *R
 
 var _ UnexpectedFunc = (*Reporter)(nil).Unexpected
 
-// Unexpected logs cause at ERROR, ticks the counter, fans out to sinks, and returns a CodeUnexpectedError AppError.
+// Unexpected logs cause at ERROR, ticks the counter, fans out to sinks, and returns a CodeUnexpectedError AppError; a fired deadline is returned as a request timeout without being reported.
 func (r *Reporter) Unexpected(ctx context.Context, message string, cause error, attrs ...any) *AppError {
+	if ae, ok := Deadline(cause); ok {
+		return ae
+	}
 	reqID := reqid.FromContext(ctx)
 	var traceID string
 	if sc := trace.SpanContextFromContext(ctx); sc.IsValid() {

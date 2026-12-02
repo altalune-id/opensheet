@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -16,8 +17,11 @@ import (
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/platform/authn"
 	"altalune.id/opensheet/internal/platform/authz"
+	"altalune.id/opensheet/internal/platform/ratelimit"
+	"altalune.id/opensheet/internal/platform/ratelimit/memory"
 	"altalune.id/opensheet/internal/platform/session"
 	"altalune.id/opensheet/internal/testutil/fakes"
+	"altalune.id/opensheet/internal/web/middleware"
 )
 
 const (
@@ -298,5 +302,41 @@ func TestTokenAuthz_TabWriteNeedsSpreadsheetsWrite(t *testing.T) {
 	}
 	if code, got := writer.call(t, http.MethodPost, writer.tabsPath(), body, testToken); code != http.StatusCreated {
 		t.Errorf("write token adding a tab: %d %s, want 201", code, got)
+	}
+}
+
+func failureGated(h http.Handler) http.Handler {
+	return middleware.CredentialGate{
+		Limiter: memory.New(0),
+		Rule:    ratelimit.Rule{Name: "auth-fail-ip", Rate: 2, Per: time.Minute, Burst: 2},
+		Code:    apperror.CodeRateLimited,
+	}.Wrap(h)
+}
+
+// SECURITY: a junk credential skips the anonymous charge, so a flood of unknown slugs carrying one must spend the failed-credential budget instead.
+func TestTokenAuthz_JunkCredentialOnUnknownSlugsSpendsTheFailureBudget(t *testing.T) {
+	for _, header := range []http.Header{{"X-Api-Key": {"x"}}, {"Authorization": {"Bearer x"}}, {"X-Api-Key": {"osk_forged"}}} {
+		g := newTokenRig(authn.ScopeSheetsRead)
+		g.sheets.err = apperror.New(apperror.CodeSheetNotFound, "Sheet not found", codes.NotFound)
+		h := failureGated(g.handler())
+		for i := range 2 {
+			if rec := serve(t, h, http.MethodGet, missingRow, nil, header); rec.Code != http.StatusNotFound {
+				t.Fatalf("%v read %d: status = %d, want 404", header, i+1, rec.Code)
+			}
+		}
+		if rec := serve(t, h, http.MethodGet, missingRow, nil, header); rec.Code != http.StatusTooManyRequests {
+			t.Errorf("%v: status = %d after the failure burst, want 429", header, rec.Code)
+		}
+	}
+}
+
+func TestTokenAuthz_ValidKeyOnAnUnknownSlugSpendsNothing(t *testing.T) {
+	g := newTokenRig(authn.ScopeSheetsRead)
+	g.sheets.err = apperror.New(apperror.CodeSheetNotFound, "Sheet not found", codes.NotFound)
+	h := failureGated(g.handler())
+	for i := range 5 {
+		if rec := serve(t, h, http.MethodGet, missingRow, nil, http.Header{"X-Api-Key": {testKey}}); rec.Code != http.StatusNotFound {
+			t.Fatalf("read %d: status = %d, want 404", i+1, rec.Code)
+		}
 	}
 }

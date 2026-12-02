@@ -99,7 +99,7 @@ type SheetHandlerParams struct {
 	Caps       Capabilities
 	DefaultTTL time.Duration
 	Challenge  string
-	// PublicLimit, when set, spends an anonymous caller's budget before a public sheet is read.
+	// PublicLimit, when set, spends a caller's per-IP budget: an anonymous one before any lookup, a credentialed one before a public sheet is read.
 	PublicLimit func(*http.Request) error
 	Log         *slog.Logger
 }
@@ -134,7 +134,20 @@ func NewSheetHandler(p SheetHandlerParams) http.Handler {
 	inner.HandleFunc("GET /orgs/{org}/projects/{project}/spreadsheets/{id}/tabs", h.listTabs)
 	inner.HandleFunc("POST /orgs/{org}/projects/{project}/spreadsheets/{id}/tabs", h.createTab)
 	inner.HandleFunc("/", h.unknown)
-	return http.StripPrefix(strings.TrimRight(p.BasePath, "/")+mountSuffix, h.verifyBearer(inner))
+	return http.StripPrefix(strings.TrimRight(p.BasePath, "/")+mountSuffix, h.limitAnonymous(h.verifyBearer(inner)))
+}
+
+// SECURITY: an anonymous caller spends its per-IP budget before any org, project or sheet lookup, so a flood of unknown slugs costs no query.
+func (h *sheetHandler) limitAnonymous(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.public != nil && credentialOf(r) == "" {
+			if err := h.public(r); err != nil {
+				h.fail(w, r, err)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (h *sheetHandler) rows(w http.ResponseWriter, r *http.Request) {
@@ -291,6 +304,7 @@ func (h *sheetHandler) unknown(w http.ResponseWriter, r *http.Request) {
 func (h *sheetHandler) resolve(r *http.Request) (*http.Request, sheetScope, error) {
 	ctx, sc, err := h.resolver.resolve(r.Context(), r.PathValue("org"), r.PathValue("project"), r.PathValue("slug"))
 	if err != nil {
+		h.judgeOnMiss(r, err)
 		return r, sheetScope{}, err
 	}
 	return r.WithContext(ctx), sc, nil
@@ -299,9 +313,22 @@ func (h *sheetHandler) resolve(r *http.Request) (*http.Request, sheetScope, erro
 func (h *sheetHandler) resolveProject(r *http.Request) (*http.Request, sheetProjectScope, error) {
 	ctx, sc, err := h.resolver.resolveProject(r.Context(), r.PathValue("org"), r.PathValue("project"))
 	if err != nil {
+		h.judgeOnMiss(r, err)
 		return r, sheetProjectScope{}, err
 	}
 	return r.WithContext(ctx), sc, nil
+}
+
+// SECURITY: a credential that skipped the anonymous charge is still judged on a missed path, so a junk one spends the failed-credential budget; the answer stays the same not-found.
+func (h *sheetHandler) judgeOnMiss(r *http.Request, err error) {
+	raw := credentialOf(r)
+	if raw == "" || !IsSheetNotFoundError(err) {
+		return
+	}
+	if v, ok := r.Context().Value(verifiedKey{}).(verifiedToken); ok && v.raw == raw {
+		return
+	}
+	_, _ = h.authz.Authenticate(r.Context(), raw)
 }
 
 func (h *sheetHandler) allowRead(r *http.Request, sc sheetScope) (*http.Request, error) {
@@ -312,7 +339,7 @@ func (h *sheetHandler) allowRead(r *http.Request, sc sheetScope) (*http.Request,
 	if !h.caps.PublicSheets {
 		return r, &SheetNotFoundError{cause: publicDisabled()}
 	}
-	if h.public == nil {
+	if h.public == nil || credentialOf(r) == "" {
 		return r, nil
 	}
 	return r, h.public(r)
@@ -425,6 +452,9 @@ type sheetErrorBody struct {
 
 func (h *sheetHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	ae, ok := apperror.AsAppError(err)
+	if !ok {
+		ae, ok = apperror.Deadline(err)
+	}
 	if !ok {
 		ae = apperror.New(apperror.CodeUnexpectedError, "An unexpected error occurred", codes.Internal)
 	}

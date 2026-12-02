@@ -262,11 +262,13 @@ func surfaceChains(
 		}),
 		Control: slices.Concat(edge, []web.Middleware{
 			credentialGate(cfg, kernel, "resource_exhausted", nil, controlLimited),
+			webmw.Deadline(controlBudget),
 			orgCharge(cfg, kernel),
 		}),
 		Data: slices.Concat(edge, []web.Middleware{
 			webmw.RecoverJSON(reporter.Unexpected),
 			credentialGate(cfg, kernel, apperror.CodeRateLimited, dataplaneLimitedBody, nil),
+			webmw.Deadline(dataBudget),
 		}),
 		Ingest: slices.Concat(edge, []web.Middleware{
 			webmw.RecoverJSON(reporter.Unexpected),
@@ -274,6 +276,7 @@ func surfaceChains(
 		MCP: slices.Concat(edge, []web.Middleware{
 			webmw.RecoverJSON(reporter.Unexpected),
 			credentialGate(cfg, kernel, apperror.CodeRateLimited, mcpLimitedBody, nil),
+			webmw.Deadline(mcpBudget),
 			orgCharge(cfg, kernel),
 		}),
 	}

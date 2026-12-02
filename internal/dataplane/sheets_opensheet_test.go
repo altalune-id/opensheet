@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -715,9 +716,59 @@ func TestHandler_PublicReadOverItsLimitIs429(t *testing.T) {
 	}
 	g.sheets.ref.Visibility = sheet.VisibilityKey
 	asked = 0
-	_ = g.do(t, http.MethodGet, rowsPath, nil)
+	_ = g.do(t, http.MethodGet, rowsPath, http.Header{"Authorization": {"Bearer osk_secret"}})
 	if asked != 0 {
-		t.Errorf("a private sheet's read spent the public limit")
+		t.Errorf("a credentialed read of a private sheet spent the public limit")
+	}
+}
+
+func TestHandler_CredentialedPublicReadSpendsTheLimitOnce(t *testing.T) {
+	g := newRig()
+	g.sheets.ref.Visibility = sheet.VisibilityPublic
+	var asked int
+	g.publicLimit = func(*http.Request) error {
+		asked++
+		return nil
+	}
+	rec := g.do(t, http.MethodGet, rowsPath, http.Header{"Authorization": {"Bearer osk_secret"}})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if asked != 1 {
+		t.Errorf("limit asked %d times, want 1", asked)
+	}
+}
+
+// SECURITY: an anonymous flood from one IP is refused before the org, project or sheet is looked up, so an unknown slug costs no query.
+func TestHandler_AnonymousFloodIsRefusedBeforeAnyLookup(t *testing.T) {
+	g := newRig()
+	g.sheets.ref.Visibility = sheet.VisibilityPublic
+	const burst = 30
+	var asked int
+	g.publicLimit = func(*http.Request) error {
+		asked++
+		if asked > burst {
+			return &ratelimit.LimitedError{Rule: "public-read-ip", RetryAfter: time.Second}
+		}
+		return nil
+	}
+	for i := range burst {
+		if rec := g.do(t, http.MethodGet, rowsPath, nil); rec.Code != http.StatusOK {
+			t.Fatalf("read %d: status = %d, want 200", i+1, rec.Code)
+		}
+	}
+	if asked != burst {
+		t.Fatalf("limit asked %d times for %d anonymous reads, want one charge each", asked, burst)
+	}
+	lookups := len(g.orgs.ctxs)
+	for _, path := range []string{rowsPath, "/api/v1/orgs/nope/projects/nope/sheets/nope"} {
+		rec := g.do(t, http.MethodGet, path, nil)
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("%s: status = %d, want 429; body=%s", path, rec.Code, rec.Body.String())
+		}
+	}
+	if got := len(g.orgs.ctxs) - lookups; got != 0 {
+		t.Errorf("refused anonymous reads looked up the org %d times, want 0", got)
 	}
 }
 
@@ -2456,5 +2507,25 @@ func TestSheetHandler_ServesOnTheBoundContext(t *testing.T) {
 	}
 	if len(g.tabs.ctxs) != 2 {
 		t.Errorf("tabs reached %d times, want list and add", len(g.tabs.ctxs))
+	}
+}
+
+func TestHandler_ADeadlineCutReadIs503(t *testing.T) {
+	g := newRig()
+	g.sheets.ref.Visibility = sheet.VisibilityPublic
+	g.reader.err = fmt.Errorf("fetch rows: %w", context.DeadlineExceeded)
+	rec := g.do(t, http.MethodGet, rowsPath, nil)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503; body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestHandler_AnAppErrorCutByADeadlineKeepsItsCode(t *testing.T) {
+	g := newRig()
+	g.sheets.ref.Visibility = sheet.VisibilityPublic
+	g.reader.err = apperror.New(apperror.CodeSheetTabNotFound, "Tab not found", codes.NotFound).WithCause(fmt.Errorf("fetch: %w", context.DeadlineExceeded))
+	rec := g.do(t, http.MethodGet, rowsPath, nil)
+	if !strings.Contains(rec.Body.String(), apperror.CodeSheetTabNotFound) {
+		t.Fatalf("status = %d, body = %s, want code %s", rec.Code, rec.Body.String(), apperror.CodeSheetTabNotFound)
 	}
 }

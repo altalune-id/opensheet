@@ -3,6 +3,7 @@ package interceptor_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"connectrpc.com/connect"
@@ -111,5 +112,35 @@ func TestWrap_PassesThroughSuccess(t *testing.T) {
 	}
 	if resp == nil {
 		t.Fatal("expected non-nil response")
+	}
+}
+
+func TestWrap_DeadlineIsDeadlineExceededNotUnexpected(t *testing.T) {
+	called := false
+	unexpected := func(_ context.Context, _ string, cause error, _ ...any) *apperror.AppError {
+		called = true
+		return apperror.New(apperror.CodeUnexpectedError, cause.Error(), codes.Internal,
+			&apperrorv1.ErrorDetail{Code: apperror.CodeUnexpectedError}).WithCause(cause)
+	}
+	next := connect.UnaryFunc(func(_ context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
+		return nil, fmt.Errorf("list tabs: %w", context.DeadlineExceeded)
+	})
+	_, err := interceptor.Wrap(unexpected)(next)(context.Background(), newReq())
+	if called {
+		t.Error("a deadline was reported as unexpected")
+	}
+	if got := connect.CodeOf(err); got != connect.CodeDeadlineExceeded {
+		t.Errorf("code = %v, want DeadlineExceeded", got)
+	}
+}
+
+func TestWrap_AppErrorCutByADeadlineKeepsItsCode(t *testing.T) {
+	next := connect.UnaryFunc(func(_ context.Context, _ connect.AnyRequest) (connect.AnyResponse, error) {
+		return nil, apperror.New(apperror.CodeTokenUnavailable, "token check unavailable", codes.Unavailable,
+			&apperrorv1.ErrorDetail{Code: apperror.CodeTokenUnavailable}).WithCause(fmt.Errorf("introspect: %w", context.DeadlineExceeded))
+	})
+	_, err := interceptor.Wrap(nil)(next)(context.Background(), newReq())
+	if got := connect.CodeOf(err); got != connect.CodeUnavailable {
+		t.Errorf("code = %v, want Unavailable", got)
 	}
 }
