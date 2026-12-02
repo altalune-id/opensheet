@@ -166,6 +166,7 @@ func buildWebHandler(d webHandlerDeps) (handler http.Handler, routes []string, e
 		ResourceMetadata: resourceMetadata(cfg, d.MCP, d.APIResource),
 		RobotsCfg:        &struct{ RobotsTxt string }{RobotsTxt: cfg.HTTP.RobotsTxt},
 		Chains:           surfaceChains(cfg, kernel, slogger, d.Reporter, errTmpl, d.Bundle, d.DefaultLoc, d.Required, deps.Key(web.PurposeSession), cop),
+		NotFound:         http.HandlerFunc(deps.NotFound),
 	})
 	return handler, routes, nil
 }

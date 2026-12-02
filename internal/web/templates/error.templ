@@ -6,17 +6,23 @@ import (
 )
 
 type ErrorView struct {
-	Status    int
-	Title     string
-	Message   string
-	RequestID string
-	Code      string
-	BackLabel string
-	BackHref  string
+	Status     int
+	Title      string
+	Message    string
+	RequestID  string
+	Code       string
+	BackLabel  string
+	BackHref   string
+	AboutLabel string
+	AboutHref  string
+	NotFound   bool
 }
 
 templ ErrorPage(d web.LayoutData, v ErrorView) {
 	<section class="mx-auto max-w-md text-center py-12">
+		if v.NotFound {
+			@brandMark("mx-auto mb-4 size-12")
+		}
 		<p class="text-sm uppercase tracking-widest text-base-content/70">
 			if v.Status > 0 {
 				{ d.Tr("error.label") + " " + strconv.Itoa(v.Status) }
@@ -28,11 +34,18 @@ templ ErrorPage(d web.LayoutData, v ErrorView) {
 		if v.Message != "" {
 			<p class="mt-2 text-base-content/70">{ v.Message }</p>
 		}
-		<div class="mt-6 flex flex-wrap justify-center gap-2">
-			if v.BackHref != "" {
-				@AppButton(ButtonProps{Label: v.BackLabel, Href: v.BackHref})
+		<div class="mt-6 flex flex-col items-center gap-3">
+			<div class="flex flex-wrap justify-center gap-2">
+				if v.BackHref != "" {
+					@AppButton(ButtonProps{Label: v.BackLabel, Href: v.BackHref})
+				}
+				if !v.NotFound {
+					@AppButton(ButtonProps{Kind: ButtonSecondary, Label: d.Tr("error.return_home"), Href: d.Href("/")})
+				}
+			</div>
+			if v.AboutHref != "" {
+				<a href={ templ.SafeURL(v.AboutHref) } class="link link-hover link-primary text-sm">{ v.AboutLabel }</a>
 			}
-			@AppButton(ButtonProps{Kind: ButtonSecondary, Label: d.Tr("error.return_home"), Href: d.Href("/")})
 		</div>
 		if v.Code != "" || v.RequestID != "" {
 			<p class="mt-6 flex flex-wrap justify-center gap-x-3 text-xs text-base-content/70">
