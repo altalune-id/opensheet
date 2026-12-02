@@ -30,6 +30,10 @@ blog:
   # env: OPENSHEET_BLOG_PUBLIC_READS
   publicReads: ""
 
+brand:
+  # env: OPENSHEET_BRAND_MARKETING_URL
+  marketingURL: ""
+
 cache:
   # env: OPENSHEET_CACHE_DEFAULT_TTL
   defaultTTL: 30s
