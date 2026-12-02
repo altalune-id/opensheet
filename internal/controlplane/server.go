@@ -201,6 +201,9 @@ func serviceProcedures(file protoreflect.FileDescriptor, name string) []string {
 	return procedures
 }
 
+// SECURITY: connect inflates and decodes the whole body before auth runs, so an uncapped gzip body exhausts memory.
+const rpcMaxBytes = 4 << 20
+
 func (s *Server) handlerOptions() []connect.HandlerOption {
 	return s.handlerOptionsFor(ScopeTable())
 }
@@ -221,6 +224,7 @@ func (s *Server) handlerOptionsFor(table authn.ScopeTable) []connect.HandlerOpti
 	return []connect.HandlerOption{
 		connect.WithRecover(s.recoverPanic),
 		connect.WithInterceptors(ics...),
+		connect.WithReadMaxBytes(rpcMaxBytes),
 	}
 }
 
