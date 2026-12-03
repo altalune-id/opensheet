@@ -134,6 +134,8 @@ http:
   basePath: ""
   # [required] env: OPENSHEET_HTTP_BASE_URL
   baseURL: ""
+  # env: OPENSHEET_HTTP_CLIENT_IP_HEADER
+  clientIPHeader: ""
   # env: OPENSHEET_HTTP_COOKIE_SECURE
   cookieSecure: ""
   csp:

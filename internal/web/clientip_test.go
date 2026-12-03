@@ -46,7 +46,41 @@ func TestClientIP(t *testing.T) {
 			for _, v := range tc.xff {
 				r.Header.Add("X-Forwarded-For", v)
 			}
-			assert.Equal(t, tc.want, ClientIP(r, tc.hops))
+			assert.Equal(t, tc.want, ClientIP(r, "", tc.hops))
+		})
+	}
+}
+
+func TestClientIP_Header(t *testing.T) {
+	cases := []struct {
+		name   string
+		header string
+		values []string
+		xff    string
+		hops   int
+		want   string
+	}{
+		{"header wins over xff", "X-Real-Ip", []string{"198.51.100.4"}, "203.0.113.9", 1, "198.51.100.4"},
+		{"header name is case-insensitive", "x-real-ip", []string{"198.51.100.4"}, "", 0, "198.51.100.4"},
+		{"spaces around the value", "X-Real-Ip", []string{"  198.51.100.4 "}, "", 0, "198.51.100.4"},
+		{"first value when several", "X-Real-Ip", []string{"198.51.100.4", "6.6.6.6"}, "", 0, "198.51.100.4"},
+		{"ipv6 to its /64", "X-Real-Ip", []string{"2001:db8:0:3:cccc::1"}, "", 0, "2001:db8:0:3::/64"},
+		{"missing header falls back to hops", "X-Real-Ip", nil, "203.0.113.9", 1, "203.0.113.9"},
+		{"garbage header falls back to hops", "X-Real-Ip", []string{"junk"}, "203.0.113.9", 1, "203.0.113.9"},
+		{"empty header falls back to remote", "X-Real-Ip", []string{""}, "", 0, "10.0.0.1"},
+		{"unset header name ignores the header", "", []string{"198.51.100.4"}, "", 0, "10.0.0.1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/", nil)
+			r.RemoteAddr = "10.0.0.1:5150"
+			for _, v := range tc.values {
+				r.Header.Add("X-Real-Ip", v)
+			}
+			if tc.xff != "" {
+				r.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			assert.Equal(t, tc.want, ClientIP(r, tc.header, tc.hops))
 		})
 	}
 }

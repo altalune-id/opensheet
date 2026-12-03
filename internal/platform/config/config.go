@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-playground/validator/v10"
+	"golang.org/x/net/http/httpguts"
 
 	"altalune.id/opensheet/internal/platform/db"
 	"altalune.id/opensheet/internal/platform/notify"
@@ -112,6 +113,8 @@ type HTTPConfig struct {
 	CSP          CSPConfig `yaml:"csp"          mapstructure:"csp"`
 	// TrustedProxyHops is how many proxies that append to X-Forwarded-For sit in front of opensheet; 0 keys rate limits on RemoteAddr.
 	TrustedProxyHops int `yaml:"trustedProxyHops" mapstructure:"trustedProxyHops" awareness:"required" validate:"gte=0"`
+	// ClientIPHeader names a header the edge overwrites with the client IP; when set and parseable it wins over TrustedProxyHops.
+	ClientIPHeader string `yaml:"clientIPHeader" mapstructure:"clientIPHeader"`
 }
 
 // CSPConfig configures the Content-Security-Policy response header.
@@ -324,6 +327,9 @@ func validateInvariants(c *Config) error {
 	}
 	if err := validateQueueNeedsURL(c); err != nil {
 		return err
+	}
+	if h := c.HTTP.ClientIPHeader; h != "" && !httpguts.ValidHeaderFieldName(h) {
+		return fmt.Errorf("config: HTTP.ClientIPHeader %q is not a valid header name (set OPENSHEET_HTTP_CLIENT_IP_HEADER)", h)
 	}
 	if err := validateQueueCredentials(c); err != nil {
 		return err

@@ -54,6 +54,7 @@ func credentialGate(cfg *config.Config, kernel *platform.Kernel, code string, bo
 	return webmw.CredentialGate{
 		Limiter: kernel.AuthFailures,
 		Rule:    authFailRule(),
+		Header:  cfg.HTTP.ClientIPHeader,
 		Hops:    cfg.HTTP.TrustedProxyHops,
 		Code:    code,
 		Body:    body,
@@ -128,11 +129,11 @@ func publicReadRule() ratelimit.Rule {
 	return ratelimit.Rule{Name: "public-read-ip", Rate: 60, Per: time.Minute, Burst: 30}
 }
 
-func publicReadLimit(hops int, throttle *ratelimit.Throttle) func(*http.Request) error {
+func publicReadLimit(header string, hops int, throttle *ratelimit.Throttle) func(*http.Request) error {
 	if throttle == nil {
 		return nil
 	}
 	return func(r *http.Request) error {
-		return throttle.Spend(r.Context(), publicReadRule(), ratelimit.IPSubject(web.ClientIP(r, hops)))
+		return throttle.Spend(r.Context(), publicReadRule(), ratelimit.IPSubject(web.ClientIP(r, header, hops)))
 	}
 }

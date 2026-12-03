@@ -73,7 +73,7 @@ func buildDataHandler(cfg *config.Config, caps capabilities.Capabilities, slogge
 		Caps:        caps,
 		DefaultTTL:  cfg.Cache.DefaultTTL,
 		Challenge:   challenge,
-		PublicLimit: publicReadLimit(cfg.HTTP.TrustedProxyHops, s.Throttle),
+		PublicLimit: publicReadLimit(cfg.HTTP.ClientIPHeader, cfg.HTTP.TrustedProxyHops, s.Throttle),
 		Log:         slogger,
 	})
 }

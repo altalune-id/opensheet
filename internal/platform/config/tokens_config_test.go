@@ -73,3 +73,30 @@ func TestHTTP_TrustedProxyHopsDefaultsToZeroAndRejectsNegative(t *testing.T) {
 		t.Fatal("a negative http.trustedProxyHops must be refused")
 	}
 }
+
+func TestHTTP_ClientIPHeaderBindsFromEnvAndRejectsBadNames(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("OPENSHEET_GENESIS_EMAIL", "root@example.com")
+	t.Setenv("OPENSHEET_GENESIS_PASSWORD", "x")
+	if got := Defaults().HTTP.ClientIPHeader; got != "" {
+		t.Fatalf("http.clientIPHeader default = %q, want empty", got)
+	}
+	if got := envVarName("OPENSHEET", "http.clientIPHeader"); got != "OPENSHEET_HTTP_CLIENT_IP_HEADER" {
+		t.Fatalf("env name = %q", got)
+	}
+	t.Setenv("OPENSHEET_HTTP_CLIENT_IP_HEADER", "X-Real-Ip")
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.HTTP.ClientIPHeader != "X-Real-Ip" {
+		t.Fatalf("http.clientIPHeader = %q, want X-Real-Ip", cfg.HTTP.ClientIPHeader)
+	}
+	for _, bad := range []string{"X Real Ip", "X-Real-Ip:", "X-Real-\u00ecp"} {
+		c := validMCPConfig()
+		c.HTTP.ClientIPHeader = bad
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "ClientIPHeader") {
+			t.Fatalf("http.clientIPHeader %q: err = %v, want a refusal naming ClientIPHeader", bad, err)
+		}
+	}
+}
