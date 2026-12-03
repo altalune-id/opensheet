@@ -20,7 +20,7 @@ func publicGet(limit func(*http.Request) error, ip string) error {
 
 // SECURITY: anonymous public reads spend a per-IP budget, so one client cannot drain a sheet owner's Google quota.
 func TestPublicReadLimit_PerClientIP(t *testing.T) {
-	limit := publicReadLimit(0, ratelimit.NewThrottle(memory.New(0), nil))
+	limit := publicReadLimit("", 0, ratelimit.NewThrottle(memory.New(0), nil))
 	for i := range publicReadRule().Burst {
 		require.NoError(t, publicGet(limit, "192.0.2.1"), "read %d within the burst", i+1)
 	}
@@ -29,5 +29,5 @@ func TestPublicReadLimit_PerClientIP(t *testing.T) {
 }
 
 func TestPublicReadLimit_NilThrottleIsUnlimited(t *testing.T) {
-	assert.Nil(t, publicReadLimit(0, nil))
+	assert.Nil(t, publicReadLimit("", 0, nil))
 }

@@ -22,6 +22,7 @@ type Spender interface {
 type CredentialGate struct {
 	Limiter Spender
 	Rule    ratelimit.Rule
+	Header  string
 	Hops    int
 	Code    string
 	// Body, when set, is the JSON a refusal writes instead of {code, message}.
@@ -42,7 +43,7 @@ func (g CredentialGate) Wrap(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		ip := web.ClientIP(r, g.Hops)
+		ip := web.ClientIP(r, g.Header, g.Hops)
 		key := ratelimit.Key(g.Rule, ratelimit.IPSubject(ip))
 		res, err := g.Limiter.Allow(r.Context(), key, g.Rule)
 		if err != nil {
