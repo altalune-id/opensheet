@@ -25,7 +25,7 @@ them too.
    mkdir -p opensheet && cd opensheet
    curl -fsSLO https://github.com/altalune-id/opensheet/releases/latest/download/compose.yaml
    test -e .env || {
-     curl -fsSL -o .env https://github.com/altalune-id/opensheet/releases/latest/download/example.env
+     curl -fsSL -o .env https://github.com/altalune-id/opensheet/releases/latest/download/compose.env.example
      echo "OPENSHEET_HTTP_STATE_SECRET=$(openssl rand -hex 32)" >> .env
      echo "OPENSHEET_SECURITY_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> .env
    }

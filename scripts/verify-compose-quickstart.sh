@@ -14,7 +14,7 @@ cleanup() {
 trap cleanup EXIT
 
 cp "$root/compose.yaml" compose.yaml
-cp "$root/example.env" .env
+cp "$root/compose.env.example" .env
 echo "OPENSHEET_HTTP_STATE_SECRET=$(openssl rand -hex 32)" >> .env
 echo "OPENSHEET_SECURITY_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> .env
 perl -pi -e "s/^OPENSHEET_GENESIS_PASSWORD=\$/OPENSHEET_GENESIS_PASSWORD=quickstart-check/; s/^OPENSHEET_VERSION=.*/OPENSHEET_VERSION=${tag}/" .env

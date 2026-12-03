@@ -64,7 +64,7 @@ The first boot logs a one-time `/onboard` URL; afterwards sign in at
 (Postgres + OIDC): `cp config.example.yaml config.yaml`, edit it, then
 `./bin/opensheet -c config.yaml serve`. `make help` lists every target.
 
-`compose.yaml` and `example.env` are the self-hosting stack in the README, not the dev stack: keep
+`compose.yaml` and `compose.env.example` are the self-hosting stack in the README, not the dev stack: keep
 them working with the quick start (`internal/platform/config/compose_test.go` and the CI
 `compose-quickstart` job check them).
 
@@ -135,7 +135,7 @@ Two workflows publish:
   binaries for amd64 and arm64, tar.gz archives, `checksums.txt` with a cosign bundle, SBOMs and a
   provenance attestation. It builds the image from those binaries (`Dockerfile.release`), pushes
   `:<version>`, `:<major>.<minor>` and `:latest`, signs it, and attaches `compose.yaml` and
-  `example.env` to the GitHub release.
+  `compose.env.example` to the GitHub release.
 
 CI runs `goreleaser check` and a snapshot release on every PR. Before tagging:
 
@@ -145,7 +145,7 @@ go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 git tag -a v0.1.0 -m "v0.1.0" && git push origin v0.1.0
 ```
 
-A new minor line (`0.2.0`) also bumps `OPENSHEET_VERSION` in `example.env` in the same PR.
+A new minor line (`0.2.0`) also bumps `OPENSHEET_VERSION` in `compose.env.example` in the same PR.
 
 Prereleases (`v0.2.0-rc.1`) are marked by `prerelease: auto` and get no `:latest` or
 `:<major>.<minor>` tag. Never re-tag or delete a published version: the module proxy keeps the
