@@ -1,4 +1,8 @@
-# <img src="internal/web/static/opensheet-mark-16.svg" width="36" alt=""> opensheet
+<div align="center">
+
+<img src="internal/web/static/opensheet-mark-16.svg" width="72" alt="OpenSheet logo">
+
+# OpenSheet
 
 [![CI](https://github.com/altalune-id/opensheet/actions/workflows/ci.yml/badge.svg)](https://github.com/altalune-id/opensheet/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/altalune-id/opensheet/actions/workflows/codeql.yml/badge.svg)](https://github.com/altalune-id/opensheet/actions/workflows/codeql.yml)
@@ -11,9 +15,11 @@ Publish a Google Sheets tab as a JSON API, with scoped API keys.
 
 [Releases](https://github.com/altalune-id/opensheet/releases) · [Docs](docs/README.md) · [API guide](skills/opensheet-api/SKILL.md)
 
+</div>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-dark.png">
-  <img alt="opensheet project overview: setup checklist and published sheet counts" src="docs/assets/screenshot-light.png">
+  <img alt="OpenSheet project overview: setup checklist and published sheet counts" src="docs/assets/screenshot-light.png">
 </picture>
 
 ## Features
@@ -55,12 +61,12 @@ docker compose logs opensheet | grep -o 'http[^"]*onboard?token=[^"]*'
 ```
 
 After that, sign in at <http://localhost:5150>. Keep `.env` safe: the
-encryption key in it must never change. opensheet listens on localhost only; to reach it from
+encryption key in it must never change. OpenSheet listens on localhost only; to reach it from
 other machines, put an HTTPS reverse proxy in front and set `OPENSHEET_HTTP_BASE_URL`.
 
 ### Connect Google Sheets
 
-One extra step before you can register a spreadsheet: give opensheet a Google OAuth client.
+One extra step before you can register a spreadsheet: give OpenSheet a Google OAuth client.
 
 1. In Google Cloud, create an OAuth web client with the redirect URI
    `<OPENSHEET_HTTP_BASE_URL>/credentials/google/callback`, for example
@@ -71,15 +77,15 @@ One extra step before you can register a spreadsheet: give opensheet a Google OA
    `docker compose up -d`.
 
 Without the client, the connect flow stays hidden. The keys:
-[opensheet config](docs/config/opensheet.md). The flow:
-[opensheet deployment](docs/deployment/opensheet.md).
+[OpenSheet config](docs/config/opensheet.md). The flow:
+[OpenSheet deployment](docs/deployment/opensheet.md).
 
 ### Set up with an AI agent
 
 Paste this into Claude Code, Codex, Cursor or another coding agent:
 
 ```text
-Set up opensheet on this machine with Docker Compose.
+Set up OpenSheet on this machine with Docker Compose.
 Fetch and follow https://github.com/altalune-id/opensheet/releases/latest/download/install-with-ai.md
 Ask me before installing software, changing ports or writing files outside ./opensheet.
 Generate the secrets locally, never print them, and never overwrite an existing .env.
@@ -161,8 +167,8 @@ its own Postgres as superuser with row-level security off, so tenant isolation r
 checks; a shared instance should use the role setup in
 [deployment](docs/deployment/README.md#postgres). Every key, its default and when
 it is safe to change: [config](docs/config/README.md) and
-[opensheet config](docs/config/opensheet.md). Production, Postgres roles and backups:
-[deployment](docs/deployment/README.md) and [opensheet deployment](docs/deployment/opensheet.md).
+[OpenSheet config](docs/config/opensheet.md). Production, Postgres roles and backups:
+[deployment](docs/deployment/README.md) and [OpenSheet deployment](docs/deployment/opensheet.md).
 
 ## Contributing
 
