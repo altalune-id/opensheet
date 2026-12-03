@@ -10,6 +10,7 @@ services:
     environment:
       OPENSHEET_MODE: selfhosted
       OPENSHEET_HTTP_ADDR: 0.0.0.0:5150
+      OPENSHEET_HTTP_BASE_URL: ${OPENSHEET_HTTP_BASE_URL:-http://localhost:5150}
       OPENSHEET_HTTP_STATE_SECRET: ${OPENSHEET_HTTP_STATE_SECRET:?missing in .env, see the quick start}
       OPENSHEET_SECURITY_ENCRYPTION_KEY: ${OPENSHEET_SECURITY_ENCRYPTION_KEY:?missing in .env, see the quick start}
       OPENSHEET_GENESIS_PASSWORD: ${OPENSHEET_GENESIS_PASSWORD:?set it in .env}

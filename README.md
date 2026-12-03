@@ -1,4 +1,4 @@
-# opensheet
+# <img src="internal/web/static/opensheet-mark-16.svg" width="36" alt=""> opensheet
 
 [![CI](https://github.com/altalune-id/opensheet/actions/workflows/ci.yml/badge.svg)](https://github.com/altalune-id/opensheet/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/altalune-id/opensheet/actions/workflows/codeql.yml/badge.svg)](https://github.com/altalune-id/opensheet/actions/workflows/codeql.yml)
@@ -10,6 +10,11 @@
 Publish a Google Sheets tab as a JSON API, with scoped API keys.
 
 [Releases](https://github.com/altalune-id/opensheet/releases) · [Docs](docs/README.md) · [API guide](skills/opensheet-api/SKILL.md)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-dark.png">
+  <img alt="opensheet project overview: setup checklist and published sheet counts" src="docs/assets/screenshot-light.png">
+</picture>
 
 ## Features
 
@@ -42,7 +47,14 @@ Open `.env`, set `OPENSHEET_GENESIS_EMAIL` and `OPENSHEET_GENESIS_PASSWORD`, the
 docker compose up -d
 ```
 
-Open <http://localhost:5150> and sign in with that email and password. Keep `.env` safe: the
+Open the one-time setup link it prints, and create the admin with the same email and password as
+in `.env`:
+
+```bash
+docker compose logs opensheet | grep -o 'http[^"]*onboard?token=[^"]*'
+```
+
+After that, sign in at <http://localhost:5150>. Keep `.env` safe: the
 encryption key in it must never change. opensheet listens on localhost only; to reach it from
 other machines, put an HTTPS reverse proxy in front and set `OPENSHEET_HTTP_BASE_URL`.
 
