@@ -72,3 +72,12 @@ func TestRootSlug_FlagThenEnv(t *testing.T) {
 		t.Fatalf("flag = %q, want flag-org", got)
 	}
 }
+
+func TestMCPCmd_StdioErrorsExitCodes(t *testing.T) {
+	if got := ExitCodeFor(&boot.StdioNoOrgError{}); got != ExitOnboardingRequired {
+		t.Fatalf("no org: exit %d, want %d", got, ExitOnboardingRequired)
+	}
+	if got := ExitCodeFor(&boot.StdioOrgChoiceError{Slugs: []string{"a", "b"}}); got != ExitInvalidArg {
+		t.Fatalf("org choice: exit %d, want %d", got, ExitInvalidArg)
+	}
+}

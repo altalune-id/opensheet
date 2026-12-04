@@ -13,7 +13,7 @@ import (
 
 const sessionPkg = "altalune.id/opensheet/internal/platform/session"
 
-// SECURITY: the system principal holds every scope-admitted permission of its org, so only the stdio entry may mint it and only the packages that resolve it may name its source.
+// SECURITY: only the stdio entry may mint the system principal.
 func TestSourceSystem_OnlyInAllowedFiles(t *testing.T) {
 	root := filepath.Join("..", "..")
 	allowedDirs := []string{

@@ -75,3 +75,15 @@ func TestPrincipalCodec_RefusesAnotherSid(t *testing.T) {
 		t.Fatal("the sid is the AAD, so a row lifted to another sid must not open")
 	}
 }
+
+func TestPrincipalCodec_RefusesSystemSource(t *testing.T) {
+	t.Parallel()
+	sl := testSealer(t)
+	blob, err := sealPrincipal(sl, "sid-1", System(uuid.New(), uuid.Nil, nil))
+	if err != nil {
+		t.Fatalf("seal: %v", err)
+	}
+	if _, err = openPrincipal(sl, "sid-1", blob); err == nil {
+		t.Fatal("a stored session must never open as the stdio system principal")
+	}
+}

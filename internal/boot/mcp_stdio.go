@@ -10,7 +10,9 @@ import (
 
 	"github.com/google/uuid"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/grpc/codes"
 
+	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/org"
 	"altalune.id/opensheet/internal/platform/authn"
 	"altalune.id/opensheet/internal/platform/session"
@@ -23,6 +25,11 @@ type StdioNoOrgError struct{}
 
 func (*StdioNoOrgError) Error() string {
 	return "mcp: no org yet: run `opensheet init` first"
+}
+
+// ToAppError maps the missing org to FailedPrecondition, as onboarding not yet done.
+func (e *StdioNoOrgError) ToAppError() *apperror.AppError {
+	return apperror.New(apperror.CodeOnboardingRequired, e.Error(), codes.FailedPrecondition)
 }
 
 // IsStdioNoOrgError reports whether err is a *StdioNoOrgError.
@@ -38,6 +45,11 @@ type StdioOrgChoiceError struct {
 
 func (e *StdioOrgChoiceError) Error() string {
 	return "mcp: several orgs exist; pass --org with one of: " + strings.Join(e.Slugs, ", ")
+}
+
+// ToAppError maps the missing --org to InvalidArgument.
+func (e *StdioOrgChoiceError) ToAppError() *apperror.AppError {
+	return apperror.New(apperror.CodeValidation, e.Error(), codes.InvalidArgument)
 }
 
 // IsStdioOrgChoiceError reports whether err is a *StdioOrgChoiceError.

@@ -2,6 +2,7 @@ package session
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"altalune.id/opensheet/internal/platform/sealer"
@@ -28,6 +29,9 @@ func openPrincipal(s sealer.Sealer, sid string, blob []byte) (Principal, error) 
 	var p Principal
 	if uErr := json.Unmarshal(plain, &p); uErr != nil {
 		return Principal{}, fmt.Errorf("session: unmarshal principal: %w", uErr)
+	}
+	if p.Source == SourceSystem {
+		return Principal{}, errors.New("session: a stored session never carries the system principal")
 	}
 	return p, nil
 }
