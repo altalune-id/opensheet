@@ -249,3 +249,39 @@ func ErrorLine(err error) string {
 	}
 	return err.Error()
 }
+
+// ProjectSlugInCloudError reports `init --project-slug` in cloud mode, where init creates no org to hold the project.
+type ProjectSlugInCloudError struct{}
+
+func (e *ProjectSlugInCloudError) Error() string {
+	return "--project-slug needs mode selfhosted: in cloud mode init creates no org"
+}
+
+// ToAppError maps the refusal to InvalidArgument.
+func (e *ProjectSlugInCloudError) ToAppError() *apperror.AppError {
+	return apperror.New(apperror.CodeValidation, e.Error(), codes.InvalidArgument)
+}
+
+// IsProjectSlugInCloudError reports whether err is a *ProjectSlugInCloudError.
+func IsProjectSlugInCloudError(err error) bool {
+	_, ok := errors.AsType[*ProjectSlugInCloudError](err)
+	return ok
+}
+
+// ProfileSourceError reports a local profile whose source is not a person's sign-in.
+type ProfileSourceError struct{ Source string }
+
+func (e *ProfileSourceError) Error() string {
+	return fmt.Sprintf("profile source %q is not a local sign-in; run `opensheet auth login` again", e.Source)
+}
+
+// ToAppError maps the refusal to Unauthenticated.
+func (e *ProfileSourceError) ToAppError() *apperror.AppError {
+	return apperror.New(apperror.CodeUnauthenticated, e.Error(), codes.Unauthenticated)
+}
+
+// IsProfileSourceError reports whether err is a *ProfileSourceError.
+func IsProfileSourceError(err error) bool {
+	_, ok := errors.AsType[*ProfileSourceError](err)
+	return ok
+}

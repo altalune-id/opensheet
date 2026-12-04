@@ -104,6 +104,55 @@ curl -H "Authorization: Bearer osk_..." \
 Routes, write rules, query syntax, paging and caching: [data plane](docs/surfaces/opensheet.md).
 For integrators and their agents: [`skills/opensheet-api`](skills/opensheet-api/SKILL.md).
 
+## Use with an AI agent (MCP)
+
+OpenSheet serves its MCP tools two ways: over HTTP with an API key, and over stdio inside the
+container. Google connect, publishing a sheet and minting keys stay in the console.
+
+**HTTP.** Set `OPENSHEET_MCP_ENABLED=true` in `.env` and run `docker compose up -d`. In the console,
+mint an API key with the scopes the agent needs: `sheets:read` for `project_list`, `members:read`
+for `member_list`. An MCP key is an ordinary API key; only its scopes set it apart from a
+data-plane key. Put the key in an environment variable, never in a command line: a shell expands
+`--header "Authorization: Bearer $KEY"` and the agent stores the literal secret in its config.
+Claude Code expands `${VAR}` at runtime in a `.mcp.json` entry:
+
+```json
+{
+  "mcpServers": {
+    "opensheet": {
+      "type": "http",
+      "url": "http://localhost:5150/mcp",
+      "headers": { "Authorization": "Bearer ${OPENSHEET_MCP_KEY}" }
+    }
+  }
+}
+```
+
+Without `OPENSHEET_TOKENS_ISSUER`, `/mcp` accepts API keys only. Off localhost, put the HTTPS
+reverse proxy in front: a key over plain HTTP is readable on the wire. Behind a proxy,
+`OPENSHEET_HTTP_BASE_URL` is required: without it `/mcp` answers 403 to the proxy's host.
+
+**Stdio with Compose.** The agent runs the binary inside the container:
+
+```bash
+docker compose exec -T opensheet /opensheet mcp
+```
+
+`-T` is required: a TTY corrupts the JSON-RPC stream. Add `--org <slug>` when there are several
+orgs, and `--project <slug>` to pin a project. Stdio works with `OPENSHEET_MCP_ENABLED` off and
+with no issuer.
+
+**Stdio without Compose.** With the one-container run: `docker exec -i opensheet /opensheet mcp`.
+With the binary: `opensheet mcp`, with the same environment `serve` uses.
+
+Stdio acts as the system principal of one org: whoever can run it already holds the database
+config. It holds every permission an API key scope can grant in that org, and no console-only one,
+so it cannot create projects, manage members or mint keys. Its tools today only read; any write it
+makes shows in the audit log as `system` with `actor=stdio`.
+
+Anything the agent runs puts its output into the model's context, including any secret a tool
+returns.
+
 ## Other ways to run
 
 **Docker, one container (SQLite).** For a quick try. Data lives in the `opensheet-data` volume.

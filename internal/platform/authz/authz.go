@@ -133,7 +133,7 @@ func sideOf(p session.Principal, perm Permission) Side {
 }
 
 func machine(p session.Principal) bool {
-	return p.Source == session.SourceToken || p.Source == session.SourceAPIKey
+	return p.Source == session.SourceToken || p.Source == session.SourceAPIKey || p.Source == session.SourceSystem
 }
 
 func all() []Permission {

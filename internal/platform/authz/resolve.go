@@ -59,7 +59,7 @@ func (r *Resolver) Bind(ctx context.Context, p session.Principal, tc tenant.Cont
 		p.Held = append(p.Held, string(h))
 	}
 	p.HeldOrg, p.HeldOrgID, p.HeldRole, p.Member = g.orgName, tc.OrgID, g.role, g.member
-	if p.Source != session.SourceAPIKey {
+	if !p.PinnedToOrg() {
 		p.ActiveOrgID = tc.OrgID
 	}
 	return session.PrincipalInto(tctx, p), nil
@@ -89,6 +89,11 @@ func (r *Resolver) held(ctx context.Context, p session.Principal, orgID uuid.UUI
 		g, err := r.keyRole(ctx, p, orgID)
 		g.perms = admitted(g.perms, p.Scopes)
 		return g, err
+	case session.SourceSystem:
+		if p.ActiveOrgID != orgID {
+			return grant{}, &authn.UnauthorizedError{}
+		}
+		return grant{perms: admitted(all(), p.Scopes), member: session.Grant{OrgID: orgID, All: true}}, nil
 	case session.SourceToken:
 		g, err := r.roleOf(ctx, orgID, p.UserID)
 		g.perms = admitted(g.perms, p.Scopes)

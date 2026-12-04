@@ -143,3 +143,17 @@ func TestSQLiteStore_UnopenablePayloadIsNotSignedIn(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, ok)
 }
+
+// SECURITY: a stored row carrying the system source logs the holder out, never acts as stdio.
+func TestSQLiteStore_SystemSourceIsNotSignedIn(t *testing.T) {
+	sqlDB, prefix := newSQLiteSessionDB(t)
+	userID := seedSessionUser(t, sqlDB, prefix)
+	store := session.NewStore(db.DBConfig{Driver: db.DriverSQLite, TablePrefix: prefix}, db.Pool{W: sqlDB, R: sqlDB}, testSealer(t), nil)
+	p := session.System(uuid.New(), uuid.Nil, nil)
+	p.UserID = userID
+	require.NoError(t, store.Save(t.Context(), "sid-1", p, time.Now().Add(time.Hour)))
+
+	_, ok, err := store.Load(t.Context(), "sid-1")
+	require.NoError(t, err)
+	require.False(t, ok)
+}
