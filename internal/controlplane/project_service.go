@@ -70,7 +70,7 @@ func (s *ProjectService) ListProjects(ctx context.Context, _ *connect.Request[pr
 
 // SECURITY: only a person with no active org widens to its memberships; a key stays in the org it was minted for.
 func (s *ProjectService) orgsOf(ctx context.Context, p session.Principal) ([]*org.Org, error) {
-	if p.Source != session.SourceAPIKey && p.ActiveOrgID == uuid.Nil {
+	if !p.PinnedToOrg() && p.ActiveOrgID == uuid.Nil {
 		return s.orgs.List(ctx, p.UserID)
 	}
 	o, err := s.orgs.ByID(tenant.Into(ctx, tenant.Context{OrgID: p.ActiveOrgID, UserID: p.UserID}), p.ActiveOrgID)

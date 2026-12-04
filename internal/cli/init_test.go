@@ -8,7 +8,10 @@ import (
 
 	"altalune.id/opensheet/internal/apperror"
 	"altalune.id/opensheet/internal/boot"
+	"altalune.id/opensheet/internal/platform/authz"
 	"altalune.id/opensheet/internal/platform/config"
+	"altalune.id/opensheet/internal/platform/tenant"
+	"altalune.id/opensheet/internal/project"
 )
 
 func TestInit_SucceedsAndSecondCallReportsAlreadyOnboarded(t *testing.T) {
@@ -124,5 +127,94 @@ func TestInit_BlankOrgSlugGeneratesAndPrintsTheRealSlug(t *testing.T) {
 	}
 	if o.Slug == "default" || !strings.Contains(buf.String(), "org="+o.Slug) {
 		t.Fatalf("want a generated slug printed as org=%s, got %q", o.Slug, buf.String())
+	}
+}
+
+func TestInit_ProjectSlugCreatesProject(t *testing.T) {
+	type result struct {
+		cfg *config.Config
+		out string
+		err error
+	}
+	runInit := func(t *testing.T, mode config.Mode, args ...string) result {
+		t.Helper()
+		setSelfhostedEnv(t)
+		t.Setenv("OPENSHEET_GENESIS_EMAIL", "")
+		t.Setenv("OPENSHEET_GENESIS_PASSWORD", "")
+		var booted *config.Config
+		bootFn := func(ctx context.Context, cfg *config.Config, _ ...boot.Option) (*boot.Server, error) {
+			cfg.Mode = mode
+			booted = cfg
+			return boot.BootServer(ctx, cfg)
+		}
+		root := NewRootCmd(bootFn, stubClientBoot)
+		buf := &bytes.Buffer{}
+		root.SetOut(buf)
+		root.SetErr(buf)
+		root.SetArgs(append([]string{"init", "--email", "root@example.com"}, args...))
+		err := root.ExecuteContext(context.Background())
+		return result{cfg: booted, out: buf.String(), err: err}
+	}
+	reboot := func(t *testing.T, cfg *config.Config) *boot.Server {
+		t.Helper()
+		srv, err := boot.BootServer(context.Background(), cfg)
+		if err != nil {
+			t.Fatalf("reboot: %v", err)
+		}
+		t.Cleanup(func() { _ = srv.Close() })
+		return srv
+	}
+	projectsOf := func(t *testing.T, srv *boot.Server) []*project.Project {
+		t.Helper()
+		o, err := srv.Orgs.SystemOrg(context.Background())
+		if err != nil {
+			t.Fatalf("system org: %v", err)
+		}
+		ps, err := srv.Projects.List(authz.AsSystem(tenant.Into(context.Background(), tenant.Context{OrgID: o.ID})), o.ID)
+		if err != nil {
+			t.Fatalf("list projects: %v", err)
+		}
+		return ps
+	}
+
+	t.Run("selfhosted with the flag creates the system project", func(t *testing.T) {
+		r := runInit(t, config.ModeSelfhosted, "--project-slug", "p")
+		if r.err != nil {
+			t.Fatalf("init: %v", r.err)
+		}
+		ps := projectsOf(t, reboot(t, r.cfg))
+		if len(ps) != 1 || ps[0].Slug != "p" || ps[0].Name != "Default Project" || !ps[0].System {
+			t.Fatalf("projects = %+v, want one system project p named Default Project", ps)
+		}
+		if !strings.Contains(r.out, "project=p") {
+			t.Fatalf("output %q does not name project=p", r.out)
+		}
+	})
+	t.Run("selfhosted without the flag creates no project", func(t *testing.T) {
+		r := runInit(t, config.ModeSelfhosted)
+		if r.err != nil {
+			t.Fatalf("init: %v", r.err)
+		}
+		if ps := projectsOf(t, reboot(t, r.cfg)); len(ps) != 0 {
+			t.Fatalf("projects = %+v, want none", ps)
+		}
+	})
+	for name, tc := range map[string]struct {
+		mode config.Mode
+		slug string
+	}{
+		"cloud with the flag": {config.ModeCloud, "p"},
+		"an invalid slug":     {config.ModeSelfhosted, "Not A Slug"},
+	} {
+		t.Run(name+" is refused before any user exists", func(t *testing.T) {
+			r := runInit(t, tc.mode, "--project-slug", tc.slug)
+			if code := ExitCodeFor(r.err); code != ExitInvalidArg {
+				t.Fatalf("err = %v (exit %d), want a validation error", r.err, code)
+			}
+			has, err := reboot(t, r.cfg).Users.HasLocalUsers(context.Background())
+			if err != nil || has {
+				t.Fatalf("users exist after a refused init: has=%v err=%v", has, err)
+			}
+		})
 	}
 }

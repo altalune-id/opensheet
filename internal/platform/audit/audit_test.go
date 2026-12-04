@@ -78,6 +78,31 @@ func TestRecord_KeyActor(t *testing.T) {
 	assert.Equal(t, keyID, entries[0].ActorID)
 }
 
+func TestAudit_StdioActor(t *testing.T) {
+	rec, pool, _ := newSQLiteRecorder(t)
+	orgID := uuid.New()
+	base := tenant.Into(context.Background(), tenant.Context{OrgID: orgID})
+	record(session.PrincipalInto(base, session.System(orgID, uuid.Nil, nil)), t, rec, pool, "sheet.created")
+	record(session.PrincipalInto(base, session.Principal{}), t, rec, pool, "sheet.refreshed")
+	withUser := session.System(orgID, uuid.Nil, nil)
+	withUser.UserID = uuid.New()
+	record(session.PrincipalInto(base, withUser), t, rec, pool, "sheet.renamed")
+
+	entries, err := rec.List(authz.AsSystem(base), audit.Filter{})
+	require.NoError(t, err)
+	require.Len(t, entries, 3)
+	got := map[string]audit.Entry{}
+	for _, e := range entries {
+		got[e.Action] = e
+	}
+	assert.Equal(t, audit.ActorSystem, got["sheet.created"].ActorKind)
+	assert.Equal(t, map[string]string{"actor": "stdio"}, got["sheet.created"].Detail)
+	assert.Equal(t, audit.ActorSystem, got["sheet.refreshed"].ActorKind)
+	assert.Empty(t, got["sheet.refreshed"].Detail, "a background job names no actor")
+	assert.Equal(t, audit.ActorUser, got["sheet.renamed"].ActorKind)
+	assert.Empty(t, got["sheet.renamed"].Detail, "stdio is named only on a system actor")
+}
+
 // SECURITY: SQLite has no row level security, so the triggers alone keep the log append-only.
 func TestAudit_UpdateDeleteRefused(t *testing.T) {
 	rec, pool, prefix := newSQLiteRecorder(t)

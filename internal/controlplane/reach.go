@@ -22,7 +22,7 @@ import (
 func principal(ctx context.Context, rz *authz.Resolver) (context.Context, session.Principal, error) {
 	p := session.PrincipalFrom(ctx)
 	usable := p.UserID != uuid.Nil
-	if p.Source == session.SourceAPIKey {
+	if p.PinnedToOrg() {
 		usable = p.ActiveOrgID != uuid.Nil
 	}
 	if !usable {
@@ -68,7 +68,7 @@ func scopeToOrg(ctx context.Context, rz *authz.Resolver, orgs orgLister, orgQuer
 		return nil, session.Principal{}, err
 	}
 	q := strings.TrimSpace(orgQuery)
-	if p.Source == session.SourceAPIKey || (q == "" && p.ActiveOrgID != uuid.Nil) {
+	if p.PinnedToOrg() || (q == "" && p.ActiveOrgID != uuid.Nil) {
 		return ctx, p, nil
 	}
 	memberships, err := orgs.List(ctx, p.UserID)
@@ -148,7 +148,7 @@ func resolveProject(ctx context.Context, rz *authz.Resolver, projects *project.S
 		proj, err = projects.ByID(tenant.Into(ctx, tenant.Context{OrgID: p.ActiveOrgID, UserID: p.UserID}), pid)
 	}
 	outsideActive := p.ActiveOrgID == uuid.Nil || project.IsNotFoundError(err) || (err == nil && !p.ReachesProject(proj.OrgID, proj.ID))
-	if p.Source != session.SourceAPIKey && outsideActive {
+	if !p.PinnedToOrg() && outsideActive {
 		proj, err = projectInMemberships(ctx, projects, orgs, p.UserID, pid)
 		if err == nil {
 			ctx, p, err = bindOrg(ctx, rz, p, tenant.Context{OrgID: proj.OrgID, UserID: p.UserID})
