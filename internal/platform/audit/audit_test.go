@@ -103,6 +103,18 @@ func TestAudit_StdioActor(t *testing.T) {
 	assert.Empty(t, got["sheet.renamed"].Detail, "stdio is named only on a system actor")
 }
 
+func TestAudit_CallerCannotSupplyActor(t *testing.T) {
+	rec, pool, _ := newSQLiteRecorder(t)
+	ctx := scoped(uuid.New())
+	require.NoError(t, db.RunInTx(ctx, pool, func(ctx context.Context) error {
+		return rec.Record(ctx, audit.Event{Action: "sheet.created", Detail: map[string]string{"actor": "x", "name": "n"}})
+	}))
+	entries, err := rec.List(ctx, audit.Filter{})
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+	assert.Equal(t, map[string]string{"name": "n"}, entries[0].Detail, "only Record names the stdio actor")
+}
+
 // SECURITY: SQLite has no row level security, so the triggers alone keep the log append-only.
 func TestAudit_UpdateDeleteRefused(t *testing.T) {
 	rec, pool, prefix := newSQLiteRecorder(t)

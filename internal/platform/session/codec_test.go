@@ -83,7 +83,7 @@ func TestPrincipalCodec_RefusesSystemSource(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seal: %v", err)
 	}
-	if _, err = openPrincipal(sl, "sid-1", blob); err == nil {
-		t.Fatal("a stored session must never open as the stdio system principal")
+	if _, err = openPrincipal(sl, "sid-1", blob); !IsSystemSessionError(err) {
+		t.Fatalf("err = %v, want a SystemSessionError: a stored session must never open as the stdio system principal", err)
 	}
 }

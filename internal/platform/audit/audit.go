@@ -105,7 +105,7 @@ var detailKeys = map[string]bool{
 	"invitee_email": true, "user_email": true, "key": true, "value": true, "plan": true,
 	"subject_kind": true, "subject_id": true, "kind": true, "scopes": true,
 	"host": true, "events": true, "projects": true, "writable": true,
-	"credential_id": true, "owner_id": true, "actor": true,
+	"credential_id": true, "owner_id": true,
 }
 
 type store interface {
