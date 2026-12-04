@@ -104,7 +104,7 @@ one account once and never overwrite it. Boot writes nothing — it reconciles t
 | `http.stateSecret`                  | `""`                    | `required, secret, bootstrap`     | 32 bytes as hex or base64; every signed cookie and state (session, sign-in, invite, onboarding, Google connect, Google Picker) gets its own key derived from it.                                                                       |
 | `http.trustedProxyHops`             | `0`                     | `required`                        | How many proxies that append to `X-Forwarded-For` sit in front of the server; rate limits key on that entry from the right, else the connection address. Too high lets a client spoof its IP; too low puts every client in one bucket. |
 | `http.clientIPHeader`               | `""`                    |                                   | A header the edge overwrites with the client IP, such as `X-Real-Ip` on Railway; when set and parseable, rate limits key on it before `http.trustedProxyHops`. Set it only when the edge overwrites it, or a client picks its own IP.  |
-| `tokens.issuer`                     | `""`                    | `required, mode:cloud`            | Issuer the bearer verifier trusts; must equal `oidc.issuer`. **MCP needs it always.**                                                                                                                                                  |
+| `tokens.issuer`                     | `""`                    | `required, mode:cloud`            | Issuer the bearer verifier trusts; must equal `oidc.issuer`. **Cloud MCP needs it.**                                                                                                                                                   |
 | `tokens.audience`                   | `baseURL+basePath+/api` | `required, mode:cloud, bootstrap` | The control plane's Othra resource identifier. Not the MCP audience.                                                                                                                                                                   |
 | `tokens.clockSkew`                  | `60s`                   | `-`                               | Leeway on `exp` / `iat` / `nbf`.                                                                                                                                                                                                       |
 | `tokens.introspection.clientID`     | `""`                    | `-`                               | The API resource server's public id; set it to accept `othra_pt_` personal tokens.                                                                                                                                                     |
@@ -148,8 +148,10 @@ one account once and never overwrite it. Boot writes nothing — it reconciles t
 
 ## MCP and queue
 
-- `mcp.enabled` mounts S7 at `basePath + /mcp`; boot fails without `tokens.issuer` and without
-  `http.baseURL` or `mcp.audience`. Keys, defaults, setup order, Apps UI: [`mcp`](../mcp/README.md).
+- `mcp.enabled` mounts S7 at `basePath + /mcp`. With `tokens.issuer` set, boot also needs
+  `http.baseURL` or `mcp.audience`. Without an issuer, `/mcp` accepts API keys only, and only in
+  `mode: selfhosted`; cloud mode refuses to boot. Keys, defaults, setup order, Apps UI:
+  [`mcp`](../mcp/README.md).
 - `queue.*` is the NATS connection behind `Submit` and `Emit`: [`queue`](../queue/README.md#config).
 
 ## Database

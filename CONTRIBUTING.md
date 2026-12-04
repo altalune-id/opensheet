@@ -51,21 +51,141 @@ Integration tests live beside their unit counterparts
 (`postgres_integration_test.go` next to `postgres.go`); the full per-module
 file set is [`modules`](docs/modules/README.md).
 
+## Local dev
+
+```bash
+make build
+OPENSHEET_GENESIS_EMAIL=admin@local OPENSHEET_GENESIS_PASSWORD=change-me ./bin/opensheet serve
+make compose-up   # Postgres + Mailpit + NATS + opensheet from compose.dev.yaml
+```
+
+The first boot logs a one-time `/onboard` URL; afterwards sign in at
+`http://127.0.0.1:5150/login`. Mailpit is at `http://127.0.0.1:8025`. For a cloud config
+(Postgres + OIDC): `cp config.example.yaml config.yaml`, edit it, then
+`./bin/opensheet -c config.yaml serve`. `make help` lists every target.
+
+`compose.yaml` and `compose.env.example` are the self-hosting stack in the README, not the dev stack: keep
+them working with the quick start (`internal/platform/config/compose_test.go` and the CI
+`compose-quickstart` job check them).
+
+## Layout
+
+```
+opensheet/
+├── api/                # buf-managed proto sources, incl. the (mcp.v1.tool) annotation
+├── cmd/opensheet/      # main package
+├── cmd/protoc-gen-mcp/ # protoc plugin: annotated RPCs → MCP tool registrations
+├── cmd/…               # build-time tools: comment-lint, i18n-lint, gen-config-example, gen-tenant-tables
+├── docs/               # architecture, surfaces, scopes, MCP, configuration, deployment, CLI contract, templates
+├── gen/                # generated proto (do not edit)
+├── internal/
+│   ├── apperror/       # stable error codes + Reporter fan-out
+│   ├── auth/           # local + OIDC login orchestration
+│   ├── boot/           # composition root
+│   ├── cli/            # cobra command tree — the cli surface (S6)
+│   ├── apikey/, blog/, invite/, onboard/, org/, project/, todo/, user/   # domain modules (blog, todo: example code, unmounted)
+│   ├── credential/, spreadsheet/, sheet/   # opensheet domain modules: Google account, Google file, published tab
+│   ├── gwerr/          # opensheet: gworkspace error -> apperror adapter
+│   ├── legal/          # embedded Terms of Service + Privacy Policy markdown
+│   ├── controlplane/   # Connect-RPC surface (S2), mounted at /api/
+│   ├── dataplane/      # REST surface for integrators (S3), mounted at /api/v1/
+│   ├── ingest/         # inbound provider webhooks (S4), mounted at /hooks/
+│   ├── mcp/            # MCP surface (S7): auth, scope catalog, metadata, the Apps UI bundle
+│   ├── i18n/           # locale bundles + the SSR locale middleware
+│   ├── password/       # argon2id hashing
+│   ├── platform/       # authn, capabilities, config, db, notify, outbox, sealer, session, surfaces, tenant, tokens
+│   ├── testutil/       # hand-written fakes and test harnesses (no mocks)
+│   └── web/            # console surface (S1): templ + htmx handlers, icons, static assets
+├── logger/, mailer/, nanoid/, reqid/, scheduler/, telemetry/, worker/   # exported roots
+├── httpclient/, mcp/   # exported roots: SSRF-guarded HTTP client, MCP server runtime
+├── gworkspace/         # opensheet-only exported root: Google Workspace clients + gsheet
+├── schema/             # embedded goose migrations + RLS guard
+├── scripts/            # vendoring, templ normalization, DB provisioning, smoke checks
+├── skills/             # opensheet-api: the integrator skill for the data plane
+└── version/            # build-time version info
+```
+
+## Exported packages
+
+Safe for external Go projects to import:
+
+| Package      | Purpose                                                                                               |
+| ------------ | ----------------------------------------------------------------------------------------------------- |
+| `reqid`      | UUIDv7 request-ID propagation                                                                         |
+| `nanoid`     | URL-safe short-ID generator of caller-chosen length, plus invite tokens                               |
+| `worker`     | Supervisor + Worker interface + HTTP/Func adapters                                                    |
+| `scheduler`  | Cron/interval job runner — system and per-tenant scope, leader election                               |
+| `logger`     | `slog.Handler` — auto-attaches request_id/trace_id, key redaction                                     |
+| `telemetry`  | OTel tracer + meter + Prometheus reader                                                               |
+| `mailer`     | Transactional mail — `console`, `smtp`, `resend` drivers                                              |
+| `httpclient` | Retrying HTTP client whose dialer refuses private and loopback addresses                              |
+| `mcp`        | Scope-checked MCP tool registry over the MCP Go SDK's streamable-HTTP server                          |
+| `gworkspace` | Google Workspace clients — shared transport + typed provider errors; `gworkspace/gsheet` reads Sheets |
+
+Pre-1.0.0: minor releases may break; pin exact versions. Post-1.0.0: exported surface is frozen,
+additive changes only. Everything under `internal/` is private.
+
 ## Releasing
 
-Two workflows drive publication:
+Two workflows publish:
 
-- `.github/workflows/dev.yml` — every push to `main` builds a multi-arch
-  Docker image and pushes `:edge` + `:<short-sha>` to GHCR.
-- `.github/workflows/release.yml` — a tag matching `v*.*.*` (or a
-  published GitHub Release, or `workflow_dispatch`) runs GoReleaser:
-  cross-compiled binaries (linux/darwin × amd64/arm64), tar.gz archives,
-  checksums, SBOMs, cosign signatures, Docker `:{version}` + `:latest`.
+- `.github/workflows/dev.yml`: every push to `main` builds a multi-arch image from `Dockerfile`
+  and pushes `:edge` and `:<short-sha>` to GHCR.
+- `.github/workflows/release.yml`: a `v*.*.*` tag runs GoReleaser. It builds linux and darwin
+  binaries for amd64 and arm64, tar.gz archives, `checksums.txt` with a cosign bundle, SBOMs and a
+  provenance attestation. It builds the image from those binaries (`Dockerfile.release`), pushes
+  `:<version>`, `:<major>.<minor>` and `:latest`, signs it, and attaches `compose.yaml` and
+  `compose.env.example` to the GitHub release.
 
-Cut a release with `git tag -a v0.1.0 -m "v0.1.0" && git push origin v0.1.0`.
-Pre-releases: `v0.2.0-rc.1` — GoReleaser's `prerelease: auto` marks them.
-Never re-tag or delete a published version — the module proxy is forever.
-Roll a new version with a `retract` directive in `go.mod` instead.
+CI runs `goreleaser check` and a snapshot release on every PR.
+
+Releases come from release-please (`.github/workflows/release-please.yml`,
+`release-please-config.json`, `.release-please-manifest.json`):
+
+1. Every push to `main` or a `release/*` branch updates one release PR, "chore(<branch>): release
+   X.Y.Z". It holds the next version from the Conventional Commits since the last release
+   (`fix` gives a patch; `feat` and breaking changes give a minor before 1.0), the
+   `CHANGELOG.md` entry, and the bumps of `version/VERSION` and `package.json`.
+2. Merging that PR releases. release-please, as the `altalune-release` GitHub App, creates the
+   tag `vX.Y.Z` and a draft release with the changelog.
+3. The tag runs `release.yml`. GoReleaser fills the draft and publishes it. The
+   `compose.env.example` it attaches pins `OPENSHEET_VERSION` to the release's minor line; the copy in
+   the repository says `latest`.
+
+Before merging a release PR:
+
+```bash
+go mod tidy -diff && go vet ./... && go test -race ./...
+go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+```
+
+To force a version, put `Release-As: X.Y.Z` in a commit body on the target branch. A
+hand-pushed `vX.Y.Z` tag still releases, without the release PR's changelog.
+
+Only the newest release line moves `:latest`, marks the GitHub release as latest, and deploys.
+A fix for an older line goes to a `release/X.Y` branch cut from its last tag; release-please opens
+that branch's own release PR.
+
+Prereleases (`v0.2.0-rc.1`) are marked by `prerelease: auto` and get no `:latest` or
+`:<major>.<minor>` tag. Never re-tag or delete a published version: the module proxy keeps the
+original. Ship a fix in a new version with a `retract` directive in `go.mod`.
+
+### Deploy
+
+After a release of the newest line (not a prerelease), the `deploy` job in `release.yml` points
+the running service at `:<version>`. It runs in the GitHub environment `prod` and does nothing
+until that environment sets `DEPLOY_TARGET`. `scripts/deploy/deploy.sh <service> <image:tag>` runs the matching adapter, so it
+also works by hand.
+
+| `DEPLOY_TARGET` | Environment variables                                         | Environment secrets |
+| --------------- | ------------------------------------------------------------- | ------------------- |
+| `railway`       | `DEPLOY_SERVICE` (optional, default the app name)             | `RAILWAY_TOKEN`     |
+| `ecs`           | `AWS_ROLE_ARN`, `AWS_REGION`, `ECS_CLUSTER`, `DEPLOY_SERVICE` | none                |
+
+`RAILWAY_TOKEN` is a Railway project token for the target project and environment. The ECS role
+trusts GitHub OIDC for this repository and may describe and update the service and register task
+definitions. The deploy changes only the image: variables and secrets stay with the platform.
+Another stage, such as `dev` following `main`, is a second job with its own GitHub environment.
 
 ## Adding a domain module
 

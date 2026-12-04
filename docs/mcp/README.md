@@ -34,7 +34,8 @@ OPENSHEET_MCP_APPS_UI=true                         # only if the host renders MC
 
 Order is enforced — each step's omission is a boot error:
 
-1. `tokens.issuer` — without it there is no verifier (`MCPIssuerRequiredError`).
+1. `tokens.issuer` — turns on OAuth. Optional in `mode: selfhosted` (see below); cloud mode
+   refuses to boot without it (`MCPIssuerRequiredError`).
 2. `http.baseURL` — the audience must name this deployment (`MCPBaseURLRequiredError`).
 3. `mcp.enabled=true` — the audience derives from 1–2.
 4. In Othra, register a resource server whose identifier is `mcp.audience`. Othra verifies it
@@ -45,6 +46,13 @@ Order is enforced — each step's omission is a boot error:
 
 Discovery is lazy: a wrong `tokens.issuer` fails the first verified call with a masked 401,
 not boot.
+
+**No issuer: keys only.** In `mode: selfhosted`, `mcp.enabled=true` with no `tokens.issuer`
+boots with API keys as the only credential. No verifier is built and no RFC 9728 document is
+served, so its path is 404. The 401 body is the same `MCP001` envelope; the challenge is plain
+`Bearer`, or `Bearer error="invalid_token"` for a refused credential, never `resource_metadata`.
+A JWT gets the same 401 as garbage. `http.baseURL` is optional; when set, `mcp.audience` still
+derives from it. Every key is still scope-checked per tool.
 
 | Key                              | Default                             | Meaning                                                  |
 | -------------------------------- | ----------------------------------- | -------------------------------------------------------- |
@@ -100,6 +108,24 @@ error="insufficient_scope", scope="<tool scope>"` (RFC 6750 Section 3.1), so the
 - A tool declaring **no** scope is denied, not admitted.
 - Tenant comes from the principal, not the path — `/mcp` has no org segment.
   See [`request scope`](../multitenancy/request-scope.md).
+
+## Stdio
+
+`opensheet mcp` serves the same tools over stdio, for an agent that runs the binary where it
+has the database config: `docker compose exec -T opensheet /opensheet mcp`. It is a second
+transport of S7, not a surface: it has no HTTP route.
+
+- It needs neither `mcp.enabled` nor `tokens.issuer`. Logs go to stderr; stdout carries only
+  JSON-RPC, and the console mailer writes to stderr too.
+- The caller is the **system principal** (`session.System`) of one org, never "no principal" and
+  never `authz.AsSystem`. `--org <slug>` picks the org; with none, the only org is used, and
+  several orgs exit listing the slugs. `--project <slug>` pins a project; with none, the org's
+  only project is pinned.
+- It holds every scope-admitted permission in that org and no console-only one, so it cannot
+  create projects or manage members or keys. Reach and scope checks run as for an org-wide key.
+- Its audit entries read `system` with `detail.actor = stdio`.
+- `RunMCP` resolves the principal and runs the server; `TestSourceSystem_OnlyInAllowedFiles`
+  keeps `session.System` out of every other caller.
 
 ## Errors
 
@@ -178,11 +204,12 @@ blank panel in every host.
 
 ## Testing
 
-| Command                                | Covers                           |
-| -------------------------------------- | -------------------------------- |
-| `bash scripts/verify-mcp-smoke.sh`     | the whole wire shape, real boot  |
-| `go test ./mcp/... ./internal/mcp/...` | transport, registry, scope, meta |
-| `make check`                           | everything but the smoke script  |
+| Command                                  | Covers                           |
+| ---------------------------------------- | -------------------------------- |
+| `bash scripts/verify-mcp-smoke.sh`       | the whole wire shape, real boot  |
+| `bash scripts/verify-mcp-stdio-smoke.sh` | stdio: JSON-RPC only on stdout   |
+| `go test ./mcp/... ./internal/mcp/...`   | transport, registry, scope, meta |
+| `make check`                             | everything but the smoke script  |
 
 The smoke script boots on ephemeral SQLite against a stub issuer and asserts capabilities, tool
 names and schemas, `_meta.ui` carrying one key, the bundle's media type and self-containment,

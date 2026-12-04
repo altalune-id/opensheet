@@ -39,6 +39,19 @@ func buildMCPSurface(cfg *config.Config, log *slog.Logger, s *Services, apiSrv *
 	if !cfg.MCP.Enabled {
 		return mcpSurface{}, nil
 	}
+	srv, err := newMCPServer(cfg, log, apiSrv, nil)
+	if err != nil {
+		return mcpSurface{}, err
+	}
+	tools := len(srv.Registry().Names())
+	if cfg.Tokens.Issuer == "" {
+		log.Info("boot: mcp surface mounted",
+			slog.Bool("oauth", false),
+			slog.Int("tools", tools),
+			slog.Bool("ui", cfg.MCP.AppsUI))
+		guard := mcpinternal.Authenticate(throttledAuthn(authn.Chain{s.KeyAuthn}, s.Throttle), tokens.Resource{}, log)
+		return mcpSurface{Handler: guard(srv.Handler()), Server: srv}, nil
+	}
 	resource, err := tokens.NewResource(cfg.MCP.Audience)
 	if err != nil {
 		return mcpSurface{}, fmt.Errorf("boot: mcp surface: %w", err)
@@ -60,12 +73,40 @@ func buildMCPSurface(cfg *config.Config, log *slog.Logger, s *Services, apiSrv *
 		),
 	}, s.Throttle)
 
+	log.Info("boot: mcp surface mounted",
+		slog.Bool("oauth", true),
+		slog.String("audience", cfg.MCP.Audience),
+		slog.String("metadata", resource.MetadataPath),
+		slog.Int("tools", tools),
+		slog.Bool("ui", cfg.MCP.AppsUI))
+
+	guard := mcpinternal.Authenticate(chain, resource, log)
+	return mcpSurface{
+		Handler:      guard(srv.Handler()),
+		Metadata:     resource.MetadataHandler(cfg.Tokens.Issuer, registeredScopes(srv.Registry())),
+		MetadataPath: resource.MetadataPath,
+		Server:       srv,
+	}, nil
+}
+
+func newMCPServer(cfg *config.Config, log *slog.Logger, apiSrv *controlplane.Server, keep func(tool string) bool) (*rootmcp.Server, error) {
 	registry := rootmcp.NewRegistry()
 	if err := registerTools(registry, apiSrv); err != nil {
-		return mcpSurface{}, fmt.Errorf("boot: mcp tools: %w", err)
+		return nil, fmt.Errorf("boot: mcp tools: %w", err)
+	}
+	if keep != nil {
+		kept := rootmcp.NewRegistry()
+		for _, name := range registry.Names() {
+			if !keep(name) {
+				continue
+			}
+			spec, _ := registry.Spec(name)
+			kept.Register(spec, registry.HandlerFor(name))
+		}
+		registry = kept
 	}
 
-	opts := []rootmcp.Option{
+	srv := rootmcp.NewServer(
 		rootmcp.WithImplementation(mcpServerName, version.Default()),
 		rootmcp.WithRegistry(registry),
 		rootmcp.WithScopes(mcpinternal.ScopesFromContext),
@@ -73,25 +114,11 @@ func buildMCPSurface(cfg *config.Config, log *slog.Logger, s *Services, apiSrv *
 		rootmcp.WithLogger(log),
 		rootmcp.WithUI(cfg.MCP.AppsUI),
 		rootmcp.WithAllowedHosts(mcpPublicHost(cfg.HTTP)...),
-	}
-	srv := rootmcp.NewServer(opts...)
+	)
 	if cfg.MCP.AppsUI {
 		srv.AddUIResource(blogListResource())
 	}
-
-	log.Info("boot: mcp surface mounted",
-		slog.String("audience", cfg.MCP.Audience),
-		slog.String("metadata", resource.MetadataPath),
-		slog.Int("tools", len(registry.Names())),
-		slog.Bool("ui", cfg.MCP.AppsUI))
-
-	guard := mcpinternal.Authenticate(chain, resource, log)
-	return mcpSurface{
-		Handler:      guard(srv.Handler()),
-		Metadata:     resource.MetadataHandler(cfg.Tokens.Issuer, registeredScopes(registry)),
-		MetadataPath: resource.MetadataPath,
-		Server:       srv,
-	}, nil
+	return srv, nil
 }
 
 // NOTE: app.css paints a transparent body and .app-card draws its own border, so a host-drawn frame would double up on every card.

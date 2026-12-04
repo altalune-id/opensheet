@@ -74,6 +74,7 @@ type mcpOpts struct {
 	dataPlane bool
 	apiOff    bool
 	audience  string
+	noIssuer  bool
 	db        func(*config.Config)
 }
 
@@ -104,6 +105,11 @@ func newMCPFixture(t *testing.T, opts mcpOpts) *mcpFixture {
 	cfg.Tokens = tokens.Config{Issuer: issuer.url, Audience: audience, Introspection: introspection}
 	cfg.MCP = config.MCPConfig{Enabled: opts.enabled, AppsUI: opts.appsUI, Audience: mcpAudience, Introspection: introspection}
 	cfg.DataPlane.Enabled = opts.dataPlane
+	if opts.noIssuer {
+		cfg.Mode = config.ModeSelfhosted
+		cfg.Tokens = tokens.Config{}
+		cfg.MCP.Introspection = tokens.IntrospectionConfig{}
+	}
 	if opts.db != nil {
 		opts.db(cfg)
 	}
@@ -114,6 +120,10 @@ func newMCPFixture(t *testing.T, opts mcpOpts) *mcpFixture {
 		Email: "mcp-seed@example.com", Name: "MCP Seed", Source: user.SourceOIDC,
 	})
 	require.NoError(t, err)
+	if opts.noIssuer {
+		_, err = seed.Orgs.BootstrapSingleton(context.Background(), "mcp-org", "MCP Org", seedUser.ID)
+		require.NoError(t, err)
+	}
 	_, err = seed.Onboards.Complete(context.Background(), seedUser.ID, onboard.MethodCLIInit)
 	require.NoError(t, err)
 	require.NoError(t, seed.Close())
@@ -125,12 +135,18 @@ func newMCPFixture(t *testing.T, opts mcpOpts) *mcpFixture {
 	require.True(t, srv.Onboarded, "the fixture must be past the onboarding gate")
 
 	ctx := context.Background()
-	owner, err := srv.Users.EnsureFromOIDC(ctx, user.Claims{
-		Issuer: issuer.url, Subject: tokenSubject, Email: tokenEmail, EmailVerified: true, Name: "MCP Agent",
-	})
-	require.NoError(t, err)
-	o, err := srv.Orgs.Create(ctx, org.CreateRequest{Slug: "mcp-org", Name: "MCP Org", OwnerID: owner.ID})
-	require.NoError(t, err)
+	owner, o := seedUser, (*org.Org)(nil)
+	if opts.noIssuer {
+		o, err = srv.Orgs.SystemOrg(ctx)
+		require.NoError(t, err)
+	} else {
+		owner, err = srv.Users.EnsureFromOIDC(ctx, user.Claims{
+			Issuer: issuer.url, Subject: tokenSubject, Email: tokenEmail, EmailVerified: true, Name: "MCP Agent",
+		})
+		require.NoError(t, err)
+		o, err = srv.Orgs.Create(ctx, org.CreateRequest{Slug: "mcp-org", Name: "MCP Org", OwnerID: owner.ID})
+		require.NoError(t, err)
+	}
 
 	orgCtx := bindAs(t, srv, tenant.Context{OrgID: o.ID, UserID: owner.ID})
 	p, err := srv.Projects.Create(orgCtx, o.ID, "mcp-project", "MCP Project")

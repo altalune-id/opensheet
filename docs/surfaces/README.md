@@ -29,6 +29,8 @@ outside world on a tenant's behalf. Seven, on two axes.
 | S6  | **cli**           | `internal/cli/`                 | —                    | dual-mode  | an operator, at a terminal               |
 | S7  | **mcp**           | `internal/mcp/` + `mcp/` (root) | `/mcp`               | ingress    | an MCP host acting for a person or agent |
 
+S7 also runs over stdio (`opensheet mcp`), with credential class "system principal (holder of the DB config)". It is a second transport of S7, not an eighth surface: stdio has no HTTP route.
+
 Every mount is prefixed by `http.basePath` when one is set. The one exception is the RFC 9728
 metadata documents of the control plane and MCP, which the well-known URI anchors at the host root
 ([`mcp`](../mcp/README.md)). The control plane's document also names `cli_client_id`
@@ -110,15 +112,15 @@ Each linked number opens the rule in full.
 
 ## Status of each surface in this template
 
-| Surface          | State                                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------ |
-| S1 console       | shipped                                                                                          |
-| S2 control plane | shipped — gated by `api.enabled`                                                                 |
-| S3 data plane    | shipped — `internal/dataplane/`, blog example, gated by `dataplane.enabled`                      |
-| S4 ingest        | seam shipped — mount, chain and `Verifier`; no provider registered, so every delivery is refused |
-| S5 dispatch      | shipped — webhook endpoints, blog events; see [`webhooks`](../webhooks/README.md)                |
-| S6 cli           | shipped                                                                                          |
-| S7 mcp           | shipped — `internal/mcp/` + `mcp/`, gated by `mcp.enabled`; see [`mcp`](../mcp/README.md)        |
+| Surface          | State                                                                                                                    |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| S1 console       | shipped                                                                                                                  |
+| S2 control plane | shipped — gated by `api.enabled`                                                                                         |
+| S3 data plane    | shipped — `internal/dataplane/`, blog example, gated by `dataplane.enabled`                                              |
+| S4 ingest        | seam shipped — mount, chain and `Verifier`; no provider registered, so every delivery is refused                         |
+| S5 dispatch      | shipped — webhook endpoints, blog events; see [`webhooks`](../webhooks/README.md)                                        |
+| S6 cli           | shipped                                                                                                                  |
+| S7 mcp           | shipped — `internal/mcp/` + `mcp/`; HTTP gated by `mcp.enabled`, stdio by `opensheet mcp`; see [`mcp`](../mcp/README.md) |
 
 A fork that needs none of S4, S5 or S7 ignores them. A fork that needs one implements it
 **here**, under this name and this mount, and escalates any rule change upstream rather than

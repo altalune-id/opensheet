@@ -1,93 +1,63 @@
+# opensheet: setup, upgrade and settings in https://github.com/altalune-id/opensheet#quick-start
 name: opensheet
 
 services:
-  postgres:
-    image: postgres:18.7-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: opensheet
-      POSTGRES_PASSWORD: opensheet
-      POSTGRES_DB: opensheet
-    ports:
-      - "5432:5432"
-    volumes:
-      - ./docker/data/pg:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U opensheet -d opensheet"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
-  mailpit:
-    image: axllent/mailpit:latest
-    restart: unless-stopped
-    environment:
-      MP_MAX_MESSAGES: "5000"
-      MP_SMTP_AUTH_ACCEPT_ANY: "true"
-      MP_SMTP_AUTH_ALLOW_INSECURE: "true"
-    ports:
-      - "1025:1025" # SMTP
-      - "8025:8025" # web UI at http://localhost:8025
-
-  nats:
-    image: nats:2.15-alpine
-    restart: unless-stopped
-    command: ["-js", "-sd", "/data", "--auth", "opensheet-dev"]
-    ports:
-      - "4222:4222"
-    volumes:
-      - ./docker/data/nats:/data
-
   opensheet:
-    build:
-      context: .
-      args:
-        VERSION: dev
-        COMMIT: local
-        BUILD_TIME: unknown
-    image: opensheet:dev
+    image: ghcr.io/altalune-id/opensheet:${OPENSHEET_VERSION:-latest}
     restart: unless-stopped
     stop_grace_period: 20s
+    env_file: .env
+    environment:
+      OPENSHEET_MODE: selfhosted
+      OPENSHEET_HTTP_ADDR: 0.0.0.0:5150
+      OPENSHEET_HTTP_BASE_URL: ${OPENSHEET_HTTP_BASE_URL:-http://localhost:5150}
+      OPENSHEET_HTTP_STATE_SECRET: ${OPENSHEET_HTTP_STATE_SECRET:?missing in .env, see the quick start}
+      OPENSHEET_SECURITY_ENCRYPTION_KEY: ${OPENSHEET_SECURITY_ENCRYPTION_KEY:?missing in .env, see the quick start}
+      OPENSHEET_GENESIS_PASSWORD: ${OPENSHEET_GENESIS_PASSWORD:?set it in .env}
+      OPENSHEET_DB_DRIVER: postgres
+      OPENSHEET_DB_DSN: postgres://opensheet:${DB_PASSWORD:-opensheet}@postgres:5432/opensheet?sslmode=disable
+      OPENSHEET_DB_ALLOW_BYPASS_RLS: "true"
+      OPENSHEET_DB_AUTO_MIGRATE: "true"
+      OPENSHEET_QUEUE_ENABLED: "true"
+      OPENSHEET_QUEUE_URL: nats://nats:4222
+      OPENSHEET_QUEUE_TOKEN: ${NATS_TOKEN:-opensheet}
+      OPENSHEET_MAIL_DRIVER: ${OPENSHEET_MAIL_DRIVER:-console}
+    ports:
+      - ${OPENSHEET_PORT:-127.0.0.1:5150}:5150
     depends_on:
       postgres:
         condition: service_healthy
-      mailpit:
-        condition: service_started
       nats:
         condition: service_started
-    ports:
-      - "5150:5150"
-    environment:
-      OPENSHEET_MODE: selfhosted
-      OPENSHEET_HTTP_ADDR: "0.0.0.0:5150"
-
-      OPENSHEET_DB_DRIVER: postgres
-      OPENSHEET_DB_DSN: "postgres://opensheet:opensheet@postgres:5432/opensheet?sslmode=disable"
-      OPENSHEET_DB_ALLOW_BYPASS_RLS: "true"
-      OPENSHEET_DB_AUTO_MIGRATE: "true"
-
-      # both secrets below: 32 bytes, `openssl rand -hex 32` (base64 also accepted); required with db.driver=postgres
-      OPENSHEET_SECURITY_ENCRYPTION_KEY: "92ffe7e38aea660083a2354e1fccdfb7afdac5376c1b598bbd4408fa040eaf82"
-      # rotating this one invalidates every in-flight session
-      OPENSHEET_HTTP_STATE_SECRET: "d10021d4fe160ef91697fccf3b30bccc35d96964ba9aa384c246500c32fb05f0"
-
-      OPENSHEET_MAIL_DRIVER: smtp
-      OPENSHEET_MAIL_FROM: "no-reply@opensheet.local"
-      OPENSHEET_MAIL_SMTP_HOST: mailpit
-      OPENSHEET_MAIL_SMTP_PORT: "1025"
-      OPENSHEET_MAIL_SMTP_USER: ""
-      OPENSHEET_MAIL_SMTP_PASS: ""
-      OPENSHEET_MAIL_SMTP_TLS: "false"
-
-      OPENSHEET_QUEUE_ENABLED: "true"
-      OPENSHEET_QUEUE_URL: "nats://nats:4222"
-      OPENSHEET_QUEUE_TOKEN: "opensheet-dev"
-
-      OPENSHEET_GENESIS_EMAIL: admin@opensheet.local
-      OPENSHEET_GENESIS_PASSWORD: change-me
     healthcheck:
       test: ["CMD", "/opensheet", "healthz"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 15s
+
+  postgres:
+    image: postgres:18.7-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: opensheet
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-opensheet}
+      POSTGRES_DB: opensheet
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opensheet -d opensheet"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nats:
+    image: nats:2.15-alpine
+    restart: unless-stopped
+    command: ["-js", "-sd", "/data", "--auth", "${NATS_TOKEN:-opensheet}"]
+    volumes:
+      - nats:/data
+
+volumes:
+  postgres:
+  nats:

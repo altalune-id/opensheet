@@ -31,12 +31,16 @@ func withPrincipal(cmd *cobra.Command) (Principal, error) {
 
 // SECURITY: a local command acts on the active org only after Bind admits the profile's person there; with no active org it stays unbound and holds nothing.
 func bindLocal(ctx context.Context, s *boot.Server, p Principal) (context.Context, error) {
+	src := session.Source(p.Source)
+	if src != session.SourceLocal && src != session.SourceOIDC && src != session.SourceGenesis {
+		return nil, &ProfileSourceError{Source: p.Source}
+	}
 	tc := tenant.Context{OrgID: p.OrgID, ProjectID: p.ProjectID, UserID: p.UserID}
 	if p.OrgID == uuid.Nil {
 		return tenant.Into(ctx, tc), nil
 	}
 	sp := session.Principal{
-		UserID: p.UserID, Email: p.Email, Name: p.Name, Source: session.Source(p.Source),
+		UserID: p.UserID, Email: p.Email, Name: p.Name, Source: src,
 		ActiveOrgID: p.OrgID, ActiveProjectID: p.ProjectID,
 	}
 	return s.Authz.Bind(ctx, sp, tc)

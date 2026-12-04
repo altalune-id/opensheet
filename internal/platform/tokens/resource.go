@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/altalune-id/oauthrs"
 )
@@ -49,17 +50,28 @@ func (r Resource) CLIMetadataHandler(issuer string, scopes []string, cliClientID
 
 // Challenge is the WWW-Authenticate value of a 401 on this resource (RFC 6750 Section 3).
 func (r Resource) Challenge() string {
-	return oauthrs.Challenge(r.MetadataURL, &oauthrs.MissingTokenError{})
+	return r.challenge(&oauthrs.MissingTokenError{})
 }
 
 // InvalidToken is the WWW-Authenticate value of a 401 for a presented token this resource refuses (RFC 6750 Section 3.1).
 func (r Resource) InvalidToken() string {
-	return oauthrs.Challenge(r.MetadataURL, &oauthrs.InvalidTokenError{})
+	return r.challenge(&oauthrs.InvalidTokenError{})
 }
 
 // InsufficientScope is the WWW-Authenticate value of a 403 that asks for scope on this resource (RFC 6750 Section 3.1).
 func (r Resource) InsufficientScope(scope string) string {
-	return oauthrs.Challenge(r.MetadataURL, &oauthrs.InsufficientScopeError{Scope: scope})
+	return r.challenge(&oauthrs.InsufficientScopeError{Scope: scope})
+}
+
+func (r Resource) challenge(err error) string {
+	if r.MetadataURL != "" {
+		return oauthrs.Challenge(r.MetadataURL, err)
+	}
+	params := strings.TrimPrefix(strings.TrimPrefix(oauthrs.Challenge("", err), `Bearer resource_metadata=""`), ", ")
+	if params == "" {
+		return "Bearer"
+	}
+	return "Bearer " + params
 }
 
 // ResourceInvalidError reports a resource identifier that cannot address an RFC 9728 document.
