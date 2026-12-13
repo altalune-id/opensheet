@@ -1,7 +1,7 @@
 ---
 name: opensheet-api
 description: Read and write a published Google Sheet tab over opensheet's HTTP data plane — auth with an API key or an OAuth access token, filtered and sorted reads, row CRUD, batch writes, caching and concurrency headers, and the JSON error envelope. Use this whenever calling an opensheet endpoint under /api/v1, minting or scoping an API key for one, debugging a 404, 403, 409 or 412 from a sheet URL, or when the task mentions opensheet, a published sheet, a sheet slug, or "read/write my Google Sheet over HTTP".
-license: Proprietary
+license: Apache-2.0
 metadata:
   data-plane: internal/dataplane
   error-codes: docs/errors/opensheet.md
