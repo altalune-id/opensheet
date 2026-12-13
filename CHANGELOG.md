@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/altalune-id/opensheet/compare/v0.1.0...v0.1.1) (2026-12-13)
+
+
+### Features
+
+* **marketing:** add the opensheet marketing site and its deploy job ([939d5ee](https://github.com/altalune-id/opensheet/commit/939d5eeafa94b1b3e94323e933a4069a5dc53fff))
+
 ## 0.1.0 (2026-12-04)
 
 
