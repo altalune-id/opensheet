@@ -1,0 +1,7 @@
+{
+  "name": "altalune-opensheet-site",
+  "compatibility_date": "2026-11-17",
+  "assets": { "directory": "./dist", "base_path": "/opensheet" },
+  "routes": [{ "pattern": "altalune.id/opensheet*", "zone_name": "altalune.id" }],
+  "workers_dev": false,
+}
