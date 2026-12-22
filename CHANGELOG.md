@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/altalune-id/opensheet/compare/v0.1.1...v0.1.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **deps:** bump oidcrp and oauthrs to v0.1.0 ([#85](https://github.com/altalune-id/opensheet/issues/85)) ([e61f0db](https://github.com/altalune-id/opensheet/commit/e61f0db115d33eb8e4201fa6c456d698d6d76190))
+
 ## [0.1.1](https://github.com/altalune-id/opensheet/compare/v0.1.0...v0.1.1) (2026-12-13)
 
 
