@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/altalune-id/opensheet/compare/v0.1.2...v0.1.3) (2026-12-24)
+
+
+### Bug Fixes
+
+* **gworkspace:** ask for a reconnect when Google rejects a refresh token ([#88](https://github.com/altalune-id/opensheet/issues/88)) ([3932a23](https://github.com/altalune-id/opensheet/commit/3932a23b309c3b4a589c8c615a40efead77415e7))
+
 ## [0.1.2](https://github.com/altalune-id/opensheet/compare/v0.1.1...v0.1.2) (2026-12-22)
 
 
