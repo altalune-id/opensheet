@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
 )
 
@@ -90,6 +91,10 @@ func IsAuthExpiredError(err error) bool {
 
 // Translate maps a Google API failure into this package's typed errors; fileID names the document the call was for.
 func Translate(err error, fileID string) error {
+	// https://datatracker.ietf.org/doc/html/rfc6749#section-5.2
+	if r, ok := errors.AsType[*oauth2.RetrieveError](err); ok && r.ErrorCode == "invalid_grant" {
+		return &AuthExpiredError{Cause: err}
+	}
 	var g *googleapi.Error
 	if !errors.As(err, &g) {
 		return &UnavailableError{Cause: err}
