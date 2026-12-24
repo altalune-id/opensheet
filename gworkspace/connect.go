@@ -12,7 +12,7 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// NOTE: drive.file is non-sensitive, so no verification review and no 7-day refresh-token expiry; email is the only way a consumer learns the account.
+// NOTE: drive.file is non-sensitive, so no verification review; a consent screen left in Testing still expires refresh tokens after 7 days; email is the only way a consumer learns the account.
 // https://developers.google.com/workspace/sheets/api/scopes
 const (
 	scopeDriveFile = "https://www.googleapis.com/auth/drive.file"

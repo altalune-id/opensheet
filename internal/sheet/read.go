@@ -153,6 +153,7 @@ func (w *ReadWorkflow) Rows(ctx context.Context, sh *Sheet) (Rows, error) {
 		}
 		if tab, err = w.firstTab(ctx, client, sh, src); err != nil {
 			span.RecordError(err)
+			w.markReauth(ctx, sh, src, err)
 			return Rows{}, err
 		}
 		first = false

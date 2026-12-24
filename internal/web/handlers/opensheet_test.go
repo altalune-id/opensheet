@@ -311,6 +311,7 @@ type fakeSheetsAPI struct {
 	metaStatus   int
 	tabs         []string
 	noRefresh    bool
+	tokenError   string
 	tokenHits    int
 	writes       []sheetWrite
 
@@ -365,9 +366,14 @@ func newFakeSheetsAPI(t *testing.T) *fakeSheetsAPI {
 	mux.HandleFunc("/token", func(w http.ResponseWriter, _ *http.Request) {
 		f.mu.Lock()
 		f.tokenHits++
-		noRefresh := f.noRefresh
+		noRefresh, tokenError := f.noRefresh, f.tokenError
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		if tokenError != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": tokenError})
+			return
+		}
 		payload := map[string]any{
 			"access_token": testAccessToken,
 			"token_type":   "Bearer",
@@ -391,6 +397,12 @@ func (f *fakeSheetsAPI) setRows(body string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.rowsBody = body
+}
+
+func (f *fakeSheetsAPI) refuseTokens(code string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tokenError = code
 }
 
 func (f *fakeSheetsAPI) refuseWrites() {
@@ -1123,6 +1135,35 @@ func TestGoogleConnectHandler_PickerSetsTheDriveAppIDForTheDriveFileGrant(t *tes
 	assert.Contains(t, body, "setAppId",
 		"without setAppId the Picker records no drive.file grant and every later read 404s")
 	assert.Contains(t, body, testProjectNum)
+}
+
+func TestGoogleConnectHandler_PickerMarksOnlyARejectedGrantForReauth(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		code       string
+		wantStatus int
+		wantCred   credential.Status
+	}{
+		{"invalid_grant", http.StatusConflict, credential.StatusReauthNeeded},
+		{"invalid_client", http.StatusBadGateway, credential.StatusActive},
+	}
+	for _, tc := range tests {
+		t.Run(tc.code, func(t *testing.T) {
+			t.Parallel()
+			f := newSheetsFixture(t)
+			c := f.seedCredential(t, credential.KindGoogleOAuth, "Connected")
+			f.Google.refuseTokens(tc.code)
+
+			rec := f.do(t, http.MethodGet, f.pickerPath(t, c.ID), "")
+			assert.Equal(t, tc.wantStatus, rec.Code, rec.Body.String())
+			got, err := f.Creds.ByID(f.ctx(), c.ID)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantCred, got.Status)
+
+			again := f.do(t, http.MethodGet, f.pickerPath(t, c.ID), "")
+			assert.Equal(t, tc.wantStatus, again.Code, "reopening the Picker must give the same answer")
+		})
+	}
 }
 
 func TestGoogleConnectHandler_PickerRefusesAServiceAccountCredential(t *testing.T) {

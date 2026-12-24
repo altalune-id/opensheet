@@ -776,6 +776,7 @@ func (w *ReadWorkflow) project(ctx context.Context, sh *Sheet) error {
 	if tab == "" {
 		tab, err = client.FirstTab(ctx, src.GoogleFileID)
 		if err != nil {
+			w.markReauth(ctx, sh, src, err)
 			return w.passthrough(ctx, "sheet.QueryRows: first tab", gwerr.AppError(err), sh)
 		}
 	}

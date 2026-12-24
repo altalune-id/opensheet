@@ -3,9 +3,11 @@ package gworkspace
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 
+	"golang.org/x/oauth2"
 	"google.golang.org/api/googleapi"
 )
 
@@ -95,6 +97,9 @@ func TestTranslate(t *testing.T) {
 		{"401", &googleapi.Error{Code: http.StatusUnauthorized}, IsAuthExpiredError},
 		{"400", &googleapi.Error{Code: http.StatusBadRequest}, IsUnavailableError},
 		{"500", &googleapi.Error{Code: http.StatusInternalServerError}, IsUnavailableError},
+		{"refresh token rejected", &url.Error{Op: "Get", Err: &oauth2.RetrieveError{ErrorCode: "invalid_grant"}}, IsAuthExpiredError},
+		{"oauth client rejected", &url.Error{Op: "Get", Err: &oauth2.RetrieveError{ErrorCode: "invalid_client"}}, IsUnavailableError},
+		{"token endpoint down", &url.Error{Op: "Get", Err: &oauth2.RetrieveError{}}, IsUnavailableError},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

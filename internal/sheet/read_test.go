@@ -419,6 +419,41 @@ func TestReadWorkflow_AuthFailureMarksTheCredentialForReauth(t *testing.T) {
 	}
 }
 
+type rejectedTokenSource struct{}
+
+func (rejectedTokenSource) Token() (*oauth2.Token, error) {
+	return nil, &oauth2.RetrieveError{ErrorCode: "invalid_grant"}
+}
+
+func TestReadWorkflow_RejectedRefreshTokenMarksTheCredentialForReauth(t *testing.T) {
+	reads := map[string]func(*readHarness, *sheet.Sheet) error{
+		"rows": func(h *readHarness, sh *sheet.Sheet) error {
+			_, err := h.wf.Rows(t.Context(), sh)
+			return err
+		},
+		"query": func(h *readHarness, sh *sheet.Sheet) error {
+			_, err := h.wf.QueryRows(t.Context(), sh, sheet.RowFilter{Limit: "10"})
+			return err
+		},
+	}
+	for name, read := range reads {
+		for _, tab := range []string{"Q1", ""} {
+			t.Run(name+" tab="+tab, func(t *testing.T) {
+				h := newReadHarness(t, harnessOpts{})
+				h.toks.Source = rejectedTokenSource{}
+				sh, credentialID := h.seed(t, tab, sheet.VisibilityKey, 0)
+
+				if err := read(h, sh); !gworkspace.IsAuthExpiredError(err) {
+					t.Fatalf("err = %v, want AuthExpiredError", err)
+				}
+				if marked := h.reauth.MarkedIDs(); len(marked) != 1 || marked[0] != credentialID {
+					t.Fatalf("MarkedIDs = %v, want [%v]", marked, credentialID)
+				}
+			})
+		}
+	}
+}
+
 func TestReadWorkflow_AuthFailureReportsAFailedReauthMarkAndStillReturnsTheGoogleError(t *testing.T) {
 	h := newReadHarness(t, harnessOpts{})
 	sh, _ := h.seed(t, "Q1", sheet.VisibilityKey, 0)

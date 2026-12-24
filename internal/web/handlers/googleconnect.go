@@ -237,6 +237,10 @@ func (h *GoogleConnectHandler) browserToken(w http.ResponseWriter, sc ProjectSco
 		return nil, "", false
 	}
 	ts, err := h.Credentials.TokenSourceFor(sc.req.Context(), credID, driveFileScope)
+	if credential.IsReauthNeededError(err) {
+		h.googleError(w, sc.req, sc.credentialsPath(), http.StatusConflict, "credentials.status_reauth", "google.error.reauth", err)
+		return nil, "", false
+	}
 	if err != nil {
 		h.LogErr("web google picker: token source", err)
 		h.googleError(w, sc.req, sc.credentialsPath(), http.StatusBadGateway, "google.error.unreachable_title", connectMessageKey(err), err)
@@ -245,6 +249,13 @@ func (h *GoogleConnectHandler) browserToken(w http.ResponseWriter, sc ProjectSco
 	token, err := ts.Token()
 	if err != nil {
 		h.LogErr("web google picker: token", err)
+		if gworkspace.IsAuthExpiredError(gworkspace.Translate(err, "")) {
+			if _, mErr := h.Credentials.MarkReauthNeeded(sc.req.Context(), credID); mErr != nil {
+				h.LogErr("web google picker: mark reauth needed", mErr)
+			}
+			h.googleError(w, sc.req, sc.credentialsPath(), http.StatusConflict, "credentials.status_reauth", "google.error.reauth")
+			return nil, "", false
+		}
 		h.googleError(w, sc.req, sc.credentialsPath(), http.StatusBadGateway, "google.error.unreachable_title", "google.error.unreachable")
 		return nil, "", false
 	}
